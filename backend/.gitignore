@@ -1,0 +1,5 @@
+netpulse.db*
+.env
+__pycache__/
+.pytest_cache/
+app/oui.txt

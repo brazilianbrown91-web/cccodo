@@ -1,0 +1,30 @@
+{
+  "api_key": "PASTE_YOUR_TENANT_API_KEY_HERE",
+  "server_url": "http://localhost:8000",
+
+  "subnets": ["auto"],
+  "scan_interval": 60,
+  "heartbeat_interval": 30,
+  "poll_interval": 10,
+  "scan_method": "auto",
+  "interface": null,
+  "resolve_hostnames": true,
+
+  "simulate": false,
+  "webhook_allow_public": false,
+  "log_level": "INFO",
+
+  "credentials": {
+    "default": {
+      "username": "admin",
+      "password": "",
+      "key_file": null,
+      "os": "linux"
+    },
+    "by_mac": {
+      "B8:27:EB:12:34:09": { "username": "pi", "password": "raspberry", "os": "linux" },
+      "4C:5E:0C:10:20:01": { "username": "admin", "password": "", "os": "routeros" },
+      "F8:BC:12:01:02:07": { "username": "Administrator", "password": "", "os": "windows" }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+# Core (the agent also works with the standard library only, using REST polling)
+websockets>=12
+paramiko>=3.4
+wakeonlan>=3.1
+# Optional: faster ARP scanning without the arp-scan binary (needs root)
+scapy>=2.5
