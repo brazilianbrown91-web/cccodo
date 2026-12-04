@@ -89,6 +89,14 @@ def regenerate_api_key(p: Principal = Depends(tenant_member("owner")), db: Sessi
     return {"api_key": key, "prefix": prefix}
 
 
+@router.post("/agent/scan-now")
+def scan_now(p: Principal = Depends(tenant_member("operator"))):
+    """Ask the connected agent to scan immediately (only works over the WebSocket)."""
+    from ..realtime import hub
+
+    return {"sent": hub.push_to_agent(p.tenant_id, {"type": "scan_now"})}
+
+
 @router.get("/agent/status")
 def get_agent_status(p: Principal = Depends(tenant_member())):
     return agent_status(p.tenant)

@@ -96,3 +96,35 @@ def test_full_flow():
             assert agent_ws.receive_json()["type"] == "heartbeat_ack"
         alerts = c.get("/api/alerts", headers=h1).json()
         assert any(a["type"] == "command_failed" for a in alerts)
+
+
+def test_offline_detection_opens_and_resolves_alert():
+    from datetime import timedelta
+
+    from app.database import SessionLocal
+    from app.models import Device, utcnow
+    from app.services import mark_stale_devices_offline
+
+    with TestClient(app) as c:
+        h, key = _register(c, "Initech", "o@initech.test", plan="pro")
+        mac = "24:0a:c4:00:00:01"
+        c.post("/api/agent/scan", headers={"X-API-Key": key}, json={"devices": [{"mac": mac, "ip": "10.1.0.5", "latency_ms": 2}]})
+        dev = c.get("/api/devices", params={"registered": False}, headers=h).json()[0]
+        c.post(f"/api/devices/{dev['id']}/register", headers=h, json={"name": "Sensor", "is_critical": True, "control_method": "webhook"})
+
+        with SessionLocal() as db:
+            d = db.get(Device, dev["id"])
+            d.last_seen = utcnow() - timedelta(hours=1)
+            db.commit()
+            assert mark_stale_devices_offline(db) >= 1
+
+        assert c.get(f"/api/devices/{dev['id']}", headers=h).json()["status"] == "offline"
+        alerts = c.get("/api/alerts", headers=h).json()
+        assert any(a["type"] == "device_offline" and a["severity"] == "critical" for a in alerts)
+
+        # device reappears in a scan → online, alert resolved
+        c.post("/api/agent/scan", headers={"X-API-Key": key}, json={"devices": [{"mac": mac, "ip": "10.1.0.5", "latency_ms": 2}]})
+        assert c.get(f"/api/devices/{dev['id']}", headers=h).json()["status"] == "online"
+        assert not any(a["type"] == "device_offline" for a in c.get("/api/alerts", headers=h).json())
+        actions = [i["action"] for i in c.get("/api/audit", headers=h).json()["items"]]
+        assert "device_offline" in actions and "device_online" in actions

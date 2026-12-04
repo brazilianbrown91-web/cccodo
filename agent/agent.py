@@ -285,6 +285,13 @@ class Simulator:
             for i in range(12)
         ]
 
+    def adopt(self, registered: list[dict[str, Any]]) -> None:
+        """Simulate the tenant's already-registered devices too, so they stay online in home tests."""
+        known = {d["mac"].upper() for d in self.devices}
+        for r in registered:
+            if r.get("mac") and r["mac"].upper() not in known:
+                self.devices.append({"mac": r["mac"], "ip": r.get("ip") or "192.168.50.200", "hostname": None, "up": True})
+
     def scan(self) -> list[dict[str, Any]]:
         for d in self.devices:
             if random.random() < 0.05:
@@ -464,6 +471,7 @@ class Agent:
         self.ws = None
         self.seen_commands: set[int] = set()
         self.hostname = socket.gethostname() + (" (simulated)" if cfg.simulate else "")
+        self.scan_now: asyncio.Event | None = None
 
     # REST -------------------------------------------------------------
     def _rest(self, method: str, path: str, body: Any = None) -> Any:
@@ -507,7 +515,9 @@ class Agent:
             await asyncio.sleep(self.cfg.heartbeat_interval)
 
     async def scan_loop(self) -> None:
+        self.scan_now = asyncio.Event()
         while True:
+            self.scan_now.clear()
             started = time.time()
             try:
                 devices = self.sim.scan() if self.sim else await asyncio.to_thread(scan_network, self.cfg)
@@ -515,7 +525,10 @@ class Agent:
                 log.info("scan reported %d devices in %.1fs", len(devices), time.time() - started)
             except Exception as exc:  # noqa: BLE001
                 log.warning("scan failed: %s", exc)
-            await asyncio.sleep(max(5, self.cfg.scan_interval - (time.time() - started)))
+            try:  # sleep until the next cycle, or until the cloud asks for an immediate scan
+                await asyncio.wait_for(self.scan_now.wait(), timeout=max(5, self.cfg.scan_interval - (time.time() - started)))
+            except asyncio.TimeoutError:
+                pass
 
     async def poll_loop(self) -> None:
         """REST fallback for commands while the WebSocket is down."""
@@ -576,6 +589,9 @@ class Agent:
                         msg = json.loads(raw)
                         if msg.get("type") == "command":
                             asyncio.create_task(self.handle_command(msg))
+                        elif msg.get("type") == "scan_now" and self.scan_now:
+                            log.info("immediate scan requested from the cloud")
+                            self.scan_now.set()
                         elif msg.get("type") == "error":
                             log.warning("server: %s", msg.get("detail"))
             except Exception as exc:  # noqa: BLE001
@@ -589,6 +605,9 @@ class Agent:
         try:
             info = await self.rest("GET", "/api/agent/ping")
             log.info("authenticated as tenant: %s", info.get("tenant"))
+            if self.sim:
+                hb = await self.rest("POST", "/api/agent/heartbeat", self.heartbeat_data())
+                self.sim.adopt((hb.get("config") or {}).get("registered", []))
         except Exception as exc:  # noqa: BLE001
             log.error("cannot reach server or invalid key: %s", exc)
         await asyncio.gather(self.ws_loop(), self.heartbeat_loop(), self.scan_loop(), self.poll_loop())

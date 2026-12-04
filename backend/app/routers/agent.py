@@ -16,13 +16,13 @@ router = APIRouter(prefix="/api/agent", tags=["agent"])
 
 
 def agent_config(tenant: Tenant, db: Session) -> dict:
-    wol_targets = db.scalars(select(Device.mac).where(Device.tenant_id == tenant.id, Device.is_registered.is_(True))).all()
+    registered = db.execute(select(Device.mac, Device.ip).where(Device.tenant_id == tenant.id, Device.is_registered.is_(True))).all()
     return {
         "tenant": tenant.name,
         "scan_interval": 60,
         "heartbeat_interval": 30,
         "command_poll_interval": 10,
-        "registered_macs": wol_targets,
+        "registered": [{"mac": mac, "ip": ip} for mac, ip in registered],
     }
 
 

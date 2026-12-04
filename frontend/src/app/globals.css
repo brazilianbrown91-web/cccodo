@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens. Dark is the "rack room" default; light is a cool paper grey. */
+:root {
+  --canvas: 241 244 248;
+  --panel: 255 255 255;
+  --sunken: 232 236 242;
+  --line: 214 220 230;
+  --ink: 17 27 43;
+  --muted: 92 105 126;
+  --accent: 37 107 230;
+  --ok: 22 163 74;
+  --bad: 220 38 38;
+  --warn: 202 138 4;
+  color-scheme: light;
+}
+.dark {
+  --canvas: 12 19 31;
+  --panel: 20 30 47;
+  --sunken: 15 24 38;
+  --line: 37 51 74;
+  --ink: 226 233 243;
+  --muted: 134 149 173;
+  --accent: 64 140 255;
+  --ok: 34 197 94;
+  --bad: 239 68 68;
+  --warn: 245 176 20;
+  color-scheme: dark;
+}
+
+html { -webkit-font-smoothing: antialiased; }
+body { @apply bg-canvas text-ink font-sans; font-feature-settings: "tnum" 1; }
+
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 6px; }
+
+/* LTR data (MAC, IP) inside RTL text */
+.ltr { direction: ltr; unicode-bidi: isolate; }
+
+/* Port LED: the signature element */
+.led { @apply block rounded-[3px] transition-[background-color,box-shadow] duration-500; }
+.led-online  { background: rgb(var(--ok)); box-shadow: 0 0 6px rgb(var(--ok) / .55); }
+.led-warning { background: rgb(var(--warn)); box-shadow: 0 0 6px rgb(var(--warn) / .55); }
+.led-offline { background: rgb(var(--bad)); box-shadow: 0 0 8px rgb(var(--bad) / .6); animation: led-blink 1.4s steps(2, jump-none) infinite; }
+.led-unknown { background: rgb(var(--muted) / .35); }
+@keyframes led-blink { 50% { opacity: .35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* scrollbars */
+* { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
