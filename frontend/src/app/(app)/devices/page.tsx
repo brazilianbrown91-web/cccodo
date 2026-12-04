@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus, Search, Server, Star } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { DeviceDrawer } from "@/components/DeviceDrawer";
 import { DeviceFormModal } from "@/components/DeviceForm";
@@ -75,7 +76,7 @@ export default function DevicesPage() {
       <div className="overflow-hidden rounded-panel border border-line bg-panel">
         {devices.loading ? <Loading /> : rows.length === 0 ? (
           <Empty icon={Server} title={devices.data?.length ? "لا توجد نتائج" : "لا توجد أجهزة مسجلة بعد"}
-            action={!devices.data?.length && <Button onClick={() => (window.location.href = "/discovery")}>عرض الأجهزة المكتشفة</Button>}>
+            action={!devices.data?.length && <Link href="/discovery" className="inline-flex h-10 items-center rounded-md border border-line bg-panel px-4 text-sm font-semibold hover:bg-sunken">عرض الأجهزة المكتشفة</Link>}>
             {devices.data?.length ? "جرّب تغيير كلمات البحث أو التصفية." : "سجّل الأجهزة التي اكتشفها الوكيل المحلي لتبدأ مراقبتها."}
           </Empty>
         ) : (

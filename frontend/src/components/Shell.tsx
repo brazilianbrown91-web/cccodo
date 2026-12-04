@@ -9,6 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cn, timeAgo } from "@/lib/format";
 import { ACTION_LABEL, ROLE_LABEL } from "@/lib/labels";
+import { DEMO_ONLY } from "@/lib/api";
 import { useApp, useLive } from "@/lib/store";
 import type { AgentStatus } from "@/lib/types";
 import { Switch } from "./ui";
@@ -168,6 +169,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
 
         <div className="ms-auto flex items-center gap-2">
+          {DEMO_ONLY ? (
+            <span className="flex items-center gap-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-1.5 text-[13px] font-semibold">
+              <FlaskConical className="size-4 text-warn" /> نسخة تجريبية
+            </span>
+          ) : (
           <div className={cn("flex items-center gap-2.5 rounded-md border px-3 py-1.5",
             mode === "demo" ? "border-warn/40 bg-warn/10" : "border-line bg-panel")}>
             <FlaskConical className={cn("size-4", mode === "demo" ? "text-warn" : "text-muted")} />
@@ -182,6 +188,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               }}
             />
           </div>
+          )}
           <button onClick={toggleTheme} className="grid size-9 place-items-center rounded-md border border-line bg-panel text-muted hover:text-ink"
             aria-label={theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"} title={theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}>
             {theme === "dark" ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}

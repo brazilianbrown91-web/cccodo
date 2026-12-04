@@ -91,6 +91,8 @@ export class ApiError extends Error {
 }
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+/** Public demo build (e.g. GitHub Pages): only the in-browser simulator is available. */
+export const DEMO_ONLY = process.env.NEXT_PUBLIC_DEMO_ONLY === "true";
 
 function qs(params: object = {}): string {
   const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "");

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { API_URL, ApiError, HttpApi, type Api } from "./api";
+import { API_URL, ApiError, DEMO_ONLY, HttpApi, type Api } from "./api";
 import { DemoApi } from "./demo";
 import type { LiveEvent, Session } from "./types";
 
@@ -40,7 +40,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toastSeq = useRef(0);
 
   useEffect(() => {
-    const m = (localStorage.getItem(MODE_KEY) as Mode) || (API_URL ? "live" : "demo");
+    const m = DEMO_ONLY ? "demo" : (localStorage.getItem(MODE_KEY) as Mode) || (API_URL ? "live" : "demo");
     setModeState(m);
     const raw = localStorage.getItem(SESSION_KEY(m));
     if (raw) {

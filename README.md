@@ -46,6 +46,14 @@ appear on the network, and commands run with realistic delays and side effects. 
 any time with the **وضع التجربة المنزلية** (home test mode) switch in the top bar. To reset the demo
 data, clear the site's localStorage.
 
+### Live public demo (GitHub Pages)
+
+Every push to `main` publishes a demo-only build of the dashboard to
+**https://brazilianbrown91-web.github.io/cccodo/** (`.github/workflows/pages.yml`).
+It needs one setting, done once: **Settings → Pages → Source: GitHub Actions**. The demo runs
+entirely in the visitor's browser. GitHub Pages can't run the backend, so real customers
+need the hosted setup in section 3.
+
 ### Option B: Full stack locally (real backend + simulated agent)
 
 **Terminal 1: backend**
