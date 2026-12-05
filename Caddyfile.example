@@ -1,0 +1,9 @@
+# Automatic HTTPS with Caddy (https://caddyserver.com). Replace the domains.
+app.your-domain.com {
+	reverse_proxy localhost:3000
+}
+
+api.your-domain.com {
+	# WebSockets (/ws/agent, /ws/dashboard) are proxied transparently
+	reverse_proxy localhost:8000
+}

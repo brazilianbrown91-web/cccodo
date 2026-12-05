@@ -1,0 +1,21 @@
+# Install:
+#   sudo cp -r agent /opt/netpulse-agent
+#   sudo cp /opt/netpulse-agent/netpulse-agent.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now netpulse-agent
+[Unit]
+Description=NetPulse local monitoring agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/netpulse-agent
+ExecStart=/opt/netpulse-agent/.venv/bin/python /opt/netpulse-agent/agent.py
+Restart=always
+RestartSec=10
+# root is needed for raw ARP scanning (arp-scan / scapy); use CAP_NET_RAW to narrow it:
+User=root
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target
