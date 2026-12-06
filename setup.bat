@@ -8,12 +8,14 @@ echo ==== NetPulse setup ====
 echo.
 
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
-if not defined PY (where python >nul 2>nul && set "PY=python")
+REM Run Python for real: "python" may be the Microsoft Store placeholder that does nothing.
+py -3 -c "import sys" >nul 2>nul && set "PY=py -3"
+if not defined PY (python -c "import sys" >nul 2>nul && set "PY=python")
 if not defined PY (
   echo [X] Python is not installed. Install it from https://www.python.org/downloads/
   echo     and tick "Add python.exe to PATH" during installation. Then run this file again.
-  pause & exit /b 1
+  if not defined NETPULSE_NOPAUSE pause
+  exit /b 1
 )
 
 echo [1/2] Server...
@@ -31,11 +33,11 @@ agent\.venv\Scripts\python -m pip install -r agent\requirements.txt -q || goto :
 
 echo.
 echo ==== Done. Now double-click start.bat ====
-pause
+if not defined NETPULSE_NOPAUSE pause
 exit /b 0
 
 :fail
 echo.
 echo [X] Setup failed. Scroll up to see the error.
-pause
+if not defined NETPULSE_NOPAUSE pause
 exit /b 1
