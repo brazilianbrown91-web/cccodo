@@ -35,6 +35,16 @@ The dashboard is published on GitHub Pages: **https://brazilianbrown91-web.githu
 The server and the agent run on your laptop, and the dashboard talks to them at `http://localhost:8000`.
 GitHub hosts only the web pages. Your data stays on your laptop.
 
+**Easiest:** press the Windows key, type `powershell`, open it, paste this line and press Enter.
+It installs Python if needed, downloads NetPulse to `%USERPROFILE%\NetPulse`, sets it up,
+adds a **NetPulse** shortcut to the Desktop and starts it:
+
+```powershell
+irm https://raw.githubusercontent.com/brazilianbrown91-web/cccodo/main/install.ps1 | iex
+```
+
+Then continue from step 5 below. Or do it by hand:
+
 1. Install **Python 3.11+** from https://www.python.org/downloads/ and tick **Add python.exe to PATH**.
 2. Download this repository (**Code → Download ZIP**), extract it, and open the folder.
 3. Double-click **`setup.bat`** once. It installs the server and the agent.
