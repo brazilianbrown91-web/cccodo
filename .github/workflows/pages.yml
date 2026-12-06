@@ -42,6 +42,8 @@ jobs:
           NEXT_BASE_PATH: /${{ github.event.repository.name }}
           # The dashboard talks to the NetPulse server running on the user's own computer.
           NEXT_PUBLIC_API_URL: http://localhost:8000
+          # Works out of the box: data is kept in the visitor's browser until they pick the server.
+          NEXT_PUBLIC_DEFAULT_STORAGE: browser
           NEXT_TELEMETRY_DISABLED: "1"
       - uses: actions/upload-pages-artifact@v3
         with:

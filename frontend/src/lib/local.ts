@@ -1,0 +1,612 @@
+/**
+ * Browser storage mode.
+ *
+ * Lets the hosted dashboard (GitHub Pages) work with no server: the company, branches,
+ * team and devices (added by MAC address) are stored in this browser's localStorage.
+ * There is no simulated data. Live monitoring and remote commands need the local agent
+ * and the NetPulse server; in this mode they explain that instead of pretending.
+ */
+import type { Api, AuditQuery, DeviceQuery, RegisterInput } from "./api";
+import { ApiError } from "./api";
+import { PLAN_INFO } from "./labels";
+import type {
+  Action, AdminStats, AdminTenant, AgentStatus, Alert, AuditEntry, Branch, Category, Channel, ChannelInput,
+  Command, Device, DeviceInput, LiveEvent, Plan, Role, Session, Summary, Tenant, User,
+} from "./types";
+
+const KEY = "netpulse-browser-v1";
+const ADMIN_EMAIL = "owner@netpulse.local";
+const ADMIN_PASSWORD = "ChangeMe123!";
+const NEEDS_SERVER = "هذه الميزة تحتاج الخادم والوكيل المحلي. أنت الآن في وضع الحفظ داخل المتصفح: يمكنك تسجيل الأجهزة وتنظيمها فقط.";
+const now = () => new Date().toISOString();
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+const VENDORS: Record<string, string> = {
+  "B8:27:EB": "Raspberry Pi Foundation", "02:81:1A": "Xunlong (Orange Pi)", "4C:5E:0C": "MikroTik",
+  "00:1B:54": "Cisco", "24:5A:4C": "Ubiquiti", "00:11:32": "Synology", "3C:2A:F4": "Brother",
+  "3C:D9:2B": "HP Inc.", "F8:BC:12": "Dell", "3C:18:A0": "Lenovo", "4C:BD:8F": "Hikvision",
+  "E8:94:F6": "TP-Link", "54:EE:75": "Lenovo", "00:26:AB": "Seiko Epson", "24:0A:C4": "Espressif (ESP32/ESP8266)",
+  "E8:AB:FA": "Shelly (Allterco)", "3C:EF:8C": "Dahua", "B0:83:FE": "Dell", "D8:F1:5B": "Tuya Smart",
+  "A0:D3:C1": "HP Inc.", "F0:18:9D": "Apple", "34:CE:00": "Xiaomi", "64:EB:8C": "Seiko Epson",
+};
+
+function vendorOf(mac: string): string | null {
+  const v = VENDORS[mac.slice(0, 8).toUpperCase()];
+  if (v) return v;
+  return parseInt(mac.slice(0, 2), 16) & 2 ? "عنوان MAC عشوائي (خصوصية)" : null;
+}
+
+function guessCategory(vendor: string | null): Category {
+  const t = (vendor || "").toLowerCase();
+  if (/raspberry|orange/.test(t)) return "sbc";
+  if (/brother|epson|hp inc|canon/.test(t)) return "printer";
+  if (/hikvision|dahua/.test(t)) return "camera";
+  if (/mikrotik|cisco|tp-link/.test(t)) return "router";
+  if (/espressif|tuya|shelly|xiaomi/.test(t)) return "iot";
+  if (/dell|lenovo|apple/.test(t)) return "computer";
+  return "other";
+}
+
+/** Accepts AA:BB:CC:DD:EE:FF, aa-bb-cc-dd-ee-ff, AABB.CCDD.EEFF or AABBCCDDEEFF. */
+export function normalizeMac(raw: string): string {
+  const hex = raw.toUpperCase().replace(/[^0-9A-F]/g, "");
+  if (hex.length !== 12) throw new ApiError(400, `عنوان MAC غير صالح: ${raw}`);
+  return hex.match(/../g)!.join(":");
+}
+
+async function hash(password: string): Promise<string> {
+  const data = new TextEncoder().encode("netpulse:" + password);
+  const buf = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+interface State {
+  version: 1;
+  seq: number;
+  tenant: Tenant | null;
+  users: (User & { password: string })[];
+  branches: Omit<Branch, "device_count" | "online_count">[];
+  devices: Device[];
+  commands: Command[];
+  alerts: Alert[];
+  channels: Channel[];
+  audit: AuditEntry[];
+}
+
+const empty = (): State => ({ version: 1, seq: 0, tenant: null, users: [], branches: [], devices: [], commands: [], alerts: [], channels: [], audit: [] });
+
+export class BrowserApi implements Api {
+  readonly storage = "browser" as const;
+  private s: State;
+  private handlers = new Set<(e: LiveEvent) => void>();
+  private role: "tenant" | "admin" = "tenant";
+  private userId = 0;
+
+  constructor(token?: string | null) {
+    this.s = BrowserApi.load();
+    if (token) {
+      const [, role, uid] = token.split(":");
+      this.role = role === "admin" ? "admin" : "tenant";
+      this.userId = Number(uid) || 0;
+    }
+  }
+
+  static load(): State {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(KEY);
+        if (raw) return { ...empty(), ...JSON.parse(raw) };
+      } catch {
+        /* unreadable: start empty */
+      }
+    }
+    return empty();
+  }
+
+  /** Full backup of this browser's data as a JSON string. */
+  static exportData(): string {
+    return JSON.stringify(BrowserApi.load(), null, 2);
+  }
+
+  /** Restore a backup made with exportData(). */
+  static importData(json: string) {
+    const data = JSON.parse(json);
+    if (!data || data.version !== 1 || !Array.isArray(data.devices)) throw new Error("ملف النسخة الاحتياطية غير صالح");
+    localStorage.setItem(KEY, JSON.stringify({ ...empty(), ...data }));
+  }
+
+  private save() {
+    if (typeof window !== "undefined") localStorage.setItem(KEY, JSON.stringify(this.s));
+  }
+
+  private id() {
+    return ++this.s.seq;
+  }
+
+  private emit(e: LiveEvent) {
+    this.handlers.forEach((h) => h(e));
+  }
+
+  private get t(): Tenant {
+    if (!this.s.tenant) throw new ApiError(401, "لا يوجد حساب شركة في هذا المتصفح. سجّل شركتك أولاً.");
+    return this.s.tenant;
+  }
+
+  private get current(): User {
+    if (this.role === "admin") {
+      return { id: 0, tenant_id: null, email: ADMIN_EMAIL, full_name: "مالك المنصة", role: "superadmin",
+        is_active: true, last_login: now(), created_at: this.s.tenant?.created_at || now() };
+    }
+    const u = this.s.users.find((x) => x.id === this.userId);
+    if (!u) throw new ApiError(401, "انتهت الجلسة، سجّل الدخول من جديد");
+    const { password: _p, ...rest } = u;
+    return rest;
+  }
+
+  private guard(min: Role) {
+    const rank: Record<Role, number> = { viewer: 0, operator: 1, admin: 2, owner: 3, superadmin: 4 };
+    if (rank[this.current.role] < rank[min]) throw new ApiError(403, "ليست لديك صلاحية لتنفيذ هذا الإجراء");
+  }
+
+  private log(category: string, action: string, target: string | null, severity: AuditEntry["severity"] = "info", actor?: string) {
+    const entry: AuditEntry = { id: this.id(), actor: actor || "النظام", category, action, target, severity, details: {}, created_at: now() };
+    this.s.audit.unshift(entry);
+    this.s.audit = this.s.audit.slice(0, 500);
+    this.emit({ event: "audit", data: entry });
+  }
+
+  private label(d: Device) {
+    return d.name || d.hostname || d.mac;
+  }
+
+  private resolve(type: string, d?: Device) {
+    for (const a of this.s.alerts) {
+      if (a.type === type && a.device_id === (d?.id ?? null) && !a.resolved_at) {
+        a.resolved_at = now();
+        this.emit({ event: "alert", data: a });
+      }
+    }
+  }
+
+  private agent(): AgentStatus {
+    return { online: false, websocket: false, last_seen: null, hostname: null, version: null, ip: null };
+  }
+
+  private usage() {
+    const t = this.t;
+    const limit = t.device_limit_override ?? PLAN_INFO[t.plan].limit;
+    return { plan: t.plan, used: this.s.devices.filter((d) => d.is_registered).length, limit };
+  }
+
+  private dev(id: number) {
+    const d = this.s.devices.find((x) => x.id === id);
+    if (!d) throw new ApiError(404, "الجهاز غير موجود");
+    return d;
+  }
+
+  private apply(d: Device, input: DeviceInput) {
+    Object.assign(d, Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)));
+    d.branch_name = this.s.branches.find((b) => b.id === d.branch_id)?.name ?? null;
+  }
+
+  private capacity() {
+    const u = this.usage();
+    if (u.limit !== null && u.used >= u.limit)
+      throw new ApiError(402, `وصلت إلى الحد الأقصى لباقتك (${u.used} / ${u.limit} جهاز).`);
+  }
+
+  // ------------------------------------------------------------------ auth
+  async login(email: string, password: string): Promise<Session> {
+    await wait(200);
+    const e = email.trim().toLowerCase();
+    if (e === ADMIN_EMAIL) {
+      if (password !== ADMIN_PASSWORD) throw new ApiError(401, "البريد الإلكتروني أو كلمة المرور غير صحيحة");
+      this.role = "admin";
+      this.userId = 0;
+      return { token: "browser:admin:0", user: this.current, tenant: null };
+    }
+    const u = this.s.users.find((x) => x.email === e);
+    if (!u || u.password !== (await hash(password))) {
+      throw new ApiError(401, this.s.tenant ? "البريد الإلكتروني أو كلمة المرور غير صحيحة"
+        : "لا يوجد حساب في هذا المتصفح بعد. اضغط «سجّل شركتك الآن» لإنشاء حسابك.");
+    }
+    if (!u.is_active) throw new ApiError(403, "هذا الحساب معطّل");
+    this.role = "tenant";
+    this.userId = u.id;
+    u.last_login = now();
+    this.log("auth", "login", u.email, "info", u.full_name);
+    this.save();
+    return { token: `browser:tenant:${u.id}`, user: this.current, tenant: this.s.tenant };
+  }
+
+  async register(input: RegisterInput) {
+    await wait(200);
+    if (this.s.tenant) throw new ApiError(409, `يوجد حساب شركة «${this.s.tenant.name}» في هذا المتصفح. سجّل الدخول به.`);
+    const created = now();
+    this.s.tenant = {
+      id: 1, name: input.company_name, slug: "browser", plan: input.plan, status: "active", device_limit_override: null,
+      api_key_prefix: "", agent_last_seen: null, agent_version: null, agent_hostname: null, agent_ip: null, created_at: created,
+    };
+    const u = { id: this.id(), tenant_id: 1, email: input.email.trim().toLowerCase(), full_name: input.full_name, role: "owner" as Role,
+      is_active: true, last_login: created, created_at: created, password: await hash(input.password) };
+    this.s.users.push(u);
+    this.s.branches.push({ id: this.id(), name: "الفرع الرئيسي", address: null, created_at: created });
+    this.role = "tenant";
+    this.userId = u.id;
+    this.log("auth", "tenant_registered", input.company_name, "info", input.full_name);
+    this.save();
+    return { token: `browser:tenant:${u.id}`, user: this.current, tenant: this.s.tenant };
+  }
+
+  async me() {
+    await wait(20);
+    return { user: this.current, tenant: this.role === "admin" ? null : this.t, usage: this.role === "admin" ? null : this.usage() };
+  }
+
+  // ------------------------------------------------------------------ dashboard & devices
+  async summary(): Promise<Summary> {
+    await wait();
+    const reg = this.s.devices.filter((d) => d.is_registered);
+    const count = (st: string) => reg.filter((d) => d.status === st).length;
+    const by_category: Record<string, number> = {};
+    reg.forEach((d) => (by_category[d.category] = (by_category[d.category] || 0) + 1));
+    return {
+      total: reg.length, online: count("online"), offline: count("offline"), warning: count("warning"), unknown: count("unknown"),
+      alerts: this.s.alerts.filter((a) => !a.resolved_at && !a.acknowledged).length,
+      discovered: 0, commands_24h: 0, by_category,
+      branches: this.s.branches.map((b) => {
+        const own = reg.filter((d) => d.branch_id === b.id);
+        return { id: b.id, name: b.name, total: own.length, online: own.filter((d) => d.status === "online").length, offline: own.filter((d) => d.status === "offline").length };
+      }),
+      usage: this.usage(), agent: this.agent(), recent_events: this.s.audit.slice(0, 12),
+    };
+  }
+
+  async devices(q: DeviceQuery = {}) {
+    await wait(120);
+    const term = q.q?.toLowerCase();
+    return this.s.devices
+      .filter((d) => d.is_registered)
+      .filter((d) => !q.branch_id || d.branch_id === q.branch_id)
+      .filter((d) => !q.category || d.category === q.category)
+      .filter((d) => !q.status || d.status === q.status)
+      .filter((d) => !term || [d.name, d.ip, d.mac, d.vendor, d.location, d.hostname].some((v) => v?.toLowerCase().includes(term)))
+      .sort((a, b) => (a.name || "").localeCompare(b.name || "", "ar"));
+  }
+
+  async discovered() {
+    await wait(120);
+    return this.s.devices.filter((d) => !d.is_registered && !d.is_ignored).sort((a, b) => b.first_seen.localeCompare(a.first_seen));
+  }
+
+  async addDevice(input: DeviceInput & { mac: string; ip?: string; name: string }) {
+    await wait();
+    this.guard("admin");
+    const mac = normalizeMac(input.mac);
+    if (input.ip && !/^(\d{1,3}\.){3}\d{1,3}$/.test(input.ip.trim())) throw new ApiError(400, "عنوان IP غير صالح");
+    if (this.s.devices.some((d) => d.mac === mac)) throw new ApiError(409, `الجهاز ${mac} مسجل مسبقاً`);
+    this.capacity();
+    const vendor = vendorOf(mac);
+    const d: Device = {
+      id: this.id(), mac, ip: input.ip?.trim() || null, hostname: null, vendor, name: null, category: guessCategory(vendor), icon: null,
+      location: null, branch_id: null, branch_name: null, is_registered: true, is_critical: false, is_ignored: false, control_method: "none",
+      control_config: {}, status: "unknown", latency_ms: null, first_seen: now(), last_seen: null, last_status_change: null, notes: null,
+    };
+    const { mac: _m, ip: _i, ...rest } = input;
+    this.apply(d, rest as DeviceInput);
+    this.s.devices.push(d);
+    this.log("device", "device_registered", this.label(d), "info", this.current.full_name);
+    this.emit({ event: "devices", data: [d] });
+    this.save();
+    return d;
+  }
+
+  async updateDevice(id: number, input: DeviceInput) {
+    await wait();
+    this.guard("admin");
+    const d = this.dev(id);
+    this.apply(d, input);
+    this.log("device", "device_updated", this.label(d), "info", this.current.full_name);
+    this.emit({ event: "devices", data: [d] });
+    this.save();
+    return d;
+  }
+
+  async registerDevice(id: number, input: DeviceInput & { name: string }) {
+    await wait();
+    this.guard("admin");
+    const d = this.dev(id);
+    if (d.is_registered) throw new ApiError(409, "الجهاز مسجل مسبقاً");
+    this.capacity();
+    this.apply(d, input);
+    d.is_registered = true;
+    d.is_ignored = false;
+    this.log("device", "device_registered", this.label(d), "info", this.current.full_name);
+    this.emit({ event: "devices", data: [d] });
+    this.save();
+    return d;
+  }
+
+  async ignoreDevice(id: number) {
+    await wait();
+    this.guard("admin");
+    const d = this.dev(id);
+    d.is_ignored = true;
+    this.log("device", "device_ignored", d.mac, "info", this.current.full_name);
+    this.emit({ event: "devices", data: [d] });
+    this.save();
+    return d;
+  }
+
+  async unregisterDevice(id: number) {
+    await wait();
+    this.guard("admin");
+    const d = this.dev(id);
+    d.is_registered = false;
+    this.resolve("device_offline", d);
+    this.resolve("high_latency", d);
+    this.log("device", "device_unregistered", this.label(d), "warning", this.current.full_name);
+    this.emit({ event: "devices", data: [d] });
+    this.save();
+    return d;
+  }
+
+  async deleteDevice(id: number) {
+    await wait();
+    this.guard("admin");
+    const d = this.dev(id);
+    this.s.devices = this.s.devices.filter((x) => x.id !== id);
+    this.log("device", "device_deleted", this.label(d), "warning", this.current.full_name);
+    this.emit({ event: "device_deleted", data: { id } });
+    this.save();
+  }
+
+  async scanNow(): Promise<{ sent: boolean }> {
+    throw new ApiError(400, NEEDS_SERVER);
+  }
+
+  // ------------------------------------------------------------------ commands
+  async runCommand(_deviceId: number, _action: Action): Promise<Command> {
+    throw new ApiError(400, NEEDS_SERVER);
+  }
+
+  async deviceCommands(deviceId: number) {
+    await wait(80);
+    return this.s.commands.filter((c) => c.device_id === deviceId).map((c) => ({ ...c }));
+  }
+
+  async commands() {
+    await wait(100);
+    return this.s.commands.slice(0, 100).map((c) => ({ ...c }));
+  }
+
+  async cancelCommand(_id: number): Promise<Command> {
+    throw new ApiError(400, NEEDS_SERVER);
+  }
+
+  // ------------------------------------------------------------------ branches
+  async branches(): Promise<Branch[]> {
+    await wait(80);
+    return this.s.branches.map((b) => {
+      const own = this.s.devices.filter((d) => d.is_registered && d.branch_id === b.id);
+      return { ...b, device_count: own.length, online_count: own.filter((d) => d.status !== "offline").length };
+    });
+  }
+
+  async createBranch(name: string, address?: string) {
+    await wait();
+    this.guard("admin");
+    const b = { id: this.id(), name, address: address || null, created_at: now() };
+    this.s.branches.push(b);
+    this.log("user", "branch_created", name, "info", this.current.full_name);
+    this.save();
+    return { ...b, device_count: 0, online_count: 0 };
+  }
+
+  async updateBranch(id: number, name: string, address?: string) {
+    await wait();
+    this.guard("admin");
+    const b = this.s.branches.find((x) => x.id === id);
+    if (!b) throw new ApiError(404, "الفرع غير موجود");
+    Object.assign(b, { name, address: address || null });
+    this.s.devices.filter((d) => d.branch_id === id).forEach((d) => (d.branch_name = name));
+    this.log("user", "branch_updated", name, "info", this.current.full_name);
+    this.save();
+    return { ...b, device_count: 0, online_count: 0 };
+  }
+
+  async deleteBranch(id: number) {
+    await wait();
+    this.guard("admin");
+    const b = this.s.branches.find((x) => x.id === id);
+    this.s.branches = this.s.branches.filter((x) => x.id !== id);
+    this.s.devices.filter((d) => d.branch_id === id).forEach((d) => Object.assign(d, { branch_id: null, branch_name: null }));
+    this.log("user", "branch_deleted", b?.name ?? null, "warning", this.current.full_name);
+    this.save();
+  }
+
+  // ------------------------------------------------------------------ alerts & channels
+  async alerts(active = true) {
+    await wait(80);
+    return this.s.alerts.filter((a) => !active || !a.resolved_at).slice(0, 200);
+  }
+
+  async ackAlert(id: number) {
+    await wait();
+    this.guard("operator");
+    const a = this.s.alerts.find((x) => x.id === id);
+    if (!a) throw new ApiError(404, "التنبيه غير موجود");
+    a.acknowledged = true;
+    this.log("user", "alert_acknowledged", a.message, "info", this.current.full_name);
+    this.emit({ event: "alert", data: a });
+    this.save();
+    return a;
+  }
+
+  async channels() {
+    await wait(80);
+    return this.s.channels;
+  }
+
+  private mask(cfg: Record<string, string>) {
+    return Object.fromEntries(Object.entries(cfg).map(([k, v]) => [k, ["bot_token", "secret"].includes(k) && v && !v.startsWith("••••") ? "••••" + v.slice(-4) : v]));
+  }
+
+  async createChannel(input: ChannelInput) {
+    await wait();
+    this.guard("admin");
+    if (input.type === "webhook" && this.t.plan === "basic") throw new ApiError(402, "إشعارات Webhook متاحة في الباقة الاحترافية وما فوق");
+    const ch: Channel = { ...input, config: this.mask(input.config), id: this.id(), created_at: now() };
+    this.s.channels.push(ch);
+    this.log("user", "channel_created", `${ch.type}: ${ch.name}`, "info", this.current.full_name);
+    this.save();
+    return ch;
+  }
+
+  async updateChannel(id: number, input: ChannelInput) {
+    await wait();
+    this.guard("admin");
+    const ch = this.s.channels.find((c) => c.id === id);
+    if (!ch) throw new ApiError(404, "قناة الإشعارات غير موجودة");
+    Object.assign(ch, input, { config: this.mask(input.config) });
+    this.log("user", "channel_updated", `${ch.type}: ${ch.name}`, "info", this.current.full_name);
+    this.save();
+    return ch;
+  }
+
+  async deleteChannel(id: number) {
+    await wait();
+    this.guard("admin");
+    this.s.channels = this.s.channels.filter((c) => c.id !== id);
+    this.save();
+  }
+
+  async testChannel(_id: number) {
+    await wait();
+    return { ok: false, info: "إرسال الإشعارات يحتاج الخادم. القناة محفوظة وستعمل عند ربط الخادم." };
+  }
+
+  // ------------------------------------------------------------------ audit & users & tenant
+  async audit(q: AuditQuery = {}) {
+    await wait(100);
+    const term = q.q?.toLowerCase();
+    const all = this.s.audit
+      .filter((a) => !q.category || a.category === q.category)
+      .filter((a) => !q.severity || a.severity === q.severity)
+      .filter((a) => !term || [a.target, a.actor, a.action].some((v) => v?.toLowerCase().includes(term)));
+    const off = q.offset || 0;
+    return { total: all.length, items: all.slice(off, off + (q.limit || 50)) };
+  }
+
+  async users() {
+    await wait(80);
+    return this.s.users.map(({ password: _p, ...u }) => u);
+  }
+
+  async createUser(input: { full_name: string; email: string; password: string; role: Role }) {
+    await wait();
+    this.guard("admin");
+    if (this.s.users.some((u) => u.email === input.email.toLowerCase())) throw new ApiError(409, "البريد الإلكتروني مسجل مسبقاً");
+    const u = { id: this.id(), tenant_id: 1, email: input.email.toLowerCase(), full_name: input.full_name, role: input.role,
+      is_active: true, last_login: null, created_at: now(), password: await hash(input.password) };
+    this.s.users.push(u);
+    this.log("user", "user_created", u.email, "info", this.current.full_name);
+    this.save();
+    const { password: _p, ...out } = u;
+    return out;
+  }
+
+  async updateUser(id: number, input: { full_name?: string; role?: Role; is_active?: boolean }) {
+    await wait();
+    this.guard("admin");
+    const u = this.s.users.find((x) => x.id === id);
+    if (!u) throw new ApiError(404, "المستخدم غير موجود");
+    if (u.id === this.userId && (input.is_active === false || (input.role && input.role !== u.role)))
+      throw new ApiError(400, "لا يمكنك تعطيل حسابك أو تغيير صلاحيتك");
+    Object.assign(u, input);
+    this.log("user", "user_updated", u.email, "info", this.current.full_name);
+    this.save();
+    const { password: _p, ...out } = u;
+    return out;
+  }
+
+  async deleteUser(id: number) {
+    await wait();
+    this.guard("owner");
+    if (id === this.userId) throw new ApiError(400, "لا يمكنك حذف حسابك");
+    this.s.users = this.s.users.filter((u) => u.id !== id);
+    this.save();
+  }
+
+  async tenant() {
+    await wait();
+    return { tenant: this.t, usage: this.usage(), agent: this.agent() };
+  }
+
+  async updateTenant(name: string) {
+    await wait();
+    this.guard("owner");
+    this.t.name = name;
+    this.save();
+    return this.t;
+  }
+
+  async regenerateKey(): Promise<{ api_key: string; prefix: string }> {
+    throw new ApiError(400, NEEDS_SERVER);
+  }
+
+  // ------------------------------------------------------------------ super admin (this browser's company only)
+  private tenantRow(): AdminTenant | null {
+    const t = this.s.tenant;
+    if (!t) return null;
+    const owner = this.s.users.find((u) => u.role === "owner") || this.s.users[0];
+    const reg = this.s.devices.filter((d) => d.is_registered);
+    return { ...t, usage: this.usage(), agent: this.agent(), owner_email: owner?.email || "", owner_name: owner?.full_name || "",
+      users: this.s.users.length, offline: reg.filter((d) => d.status === "offline").length,
+      mrr: t.status === "active" ? PLAN_INFO[t.plan].price : 0 };
+  }
+
+  async adminStats(): Promise<AdminStats> {
+    await wait();
+    const all = [this.tenantRow()].filter(Boolean) as AdminTenant[];
+    const by_plan: Record<string, number> = { basic: 0, pro: 0, enterprise: 0 };
+    const by_status: Record<string, number> = { trial: 0, active: 0, suspended: 0 };
+    all.forEach((t) => { by_plan[t.plan]++; by_status[t.status]++; });
+    const devices = all.reduce((s, t) => s + t.usage.used, 0);
+    return {
+      tenants: all.length, tenants_by_plan: by_plan, tenants_by_status: by_status, mrr: all.reduce((s, t) => s + t.mrr, 0),
+      devices, devices_online: this.s.devices.filter((d) => d.is_registered && d.status === "online").length, agents_online: 0,
+      agents_ws: 0, dashboards_ws: 0, commands_24h: 0, commands_failed_24h: 0,
+      active_alerts: this.s.alerts.filter((a) => !a.resolved_at).length, users: this.s.users.length,
+      health: { status: "ok", db: "browser (localStorage)", db_latency_ms: 0, uptime_seconds: Math.floor(performance.now() / 1000), monitor_enabled: false },
+    };
+  }
+
+  async adminTenants() {
+    await wait();
+    return [this.tenantRow()].filter(Boolean) as AdminTenant[];
+  }
+
+  async adminUpdateTenant(_id: number, input: { plan?: Plan; status?: Tenant["status"]; device_limit_override?: number | null; clear_override?: boolean }) {
+    await wait();
+    const t = this.t;
+    const { clear_override, ...rest } = input;
+    Object.assign(t, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
+    if (clear_override) t.device_limit_override = null;
+    this.log("admin", "subscription_updated", t.name, "warning", "مالك المنصة");
+    this.save();
+    return this.tenantRow()!;
+  }
+
+  async adminResetKey(_id: number): Promise<{ api_key: string; prefix: string }> {
+    throw new ApiError(400, NEEDS_SERVER);
+  }
+
+  // ------------------------------------------------------------------ realtime (same-tab events only)
+  subscribe(handler: (e: LiveEvent) => void) {
+    this.handlers.add(handler);
+    return () => {
+      this.handlers.delete(handler);
+    };
+  }
+}

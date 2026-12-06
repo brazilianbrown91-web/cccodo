@@ -29,7 +29,15 @@ Architecture, folder structure and database schema: **[docs/ARCHITECTURE.md](doc
 
 ---
 
-## 1. Run it on your Windows laptop
+## 1. Use it right now, with nothing to install
+
+Open **https://brazilianbrown91-web.github.io/cccodo/**, keep **في هذا المتصفح** (in this browser)
+selected and click **سجّل شركتك الآن** (register your company). Add your devices by MAC address from
+**الأجهزة ← إضافة جهاز يدوياً** (Devices → Add a device manually). Everything is saved in that
+browser on that computer only; use **الإعدادات ← تنزيل نسخة احتياطية** (Settings → Download a backup)
+to keep a copy. Live status and remote control need the server and agent below.
+
+## 2. Run the server on your Windows laptop (live monitoring and control)
 
 The dashboard is published on GitHub Pages: **https://brazilianbrown91-web.github.io/cccodo/**.
 The server and the agent run on your laptop, and the dashboard talks to them at `http://localhost:8000`.

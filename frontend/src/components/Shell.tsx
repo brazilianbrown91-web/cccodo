@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, Bell, Building2, LayoutDashboard, LogOut, Menu, Moon, Radar, ScrollText, Server, Settings,
+  Activity, Bell, Building2, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Radar, ScrollText, Server, Settings,
   Sun, TerminalSquare, X, Crown,
 } from "lucide-react";
 import Link from "next/link";
@@ -38,7 +38,7 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  const { ready, session, api, theme, toggleTheme, logout, liveConnected, toast } = useApp();
+  const { ready, session, api, storage, theme, toggleTheme, logout, liveConnected, toast } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -151,7 +151,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur lg:px-8">
         <button className="lg:hidden text-muted" onClick={() => setOpen(true)} aria-label="فتح القائمة"><Menu className="size-6" /></button>
 
-        {agent && !isAdmin && (
+        {storage === "browser" && (
+          <Link href="/settings#data" className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-1.5 text-[13px]" title="البيانات محفوظة في هذا المتصفح فقط">
+            <HardDrive className="size-4 text-accent" />
+            <span className="font-semibold">محفوظ في المتصفح</span>
+          </Link>
+        )}
+        {storage === "server" && agent && !isAdmin && (
           <Link href="/settings#agent" className="hidden items-center gap-2 rounded-md border border-line bg-panel px-3 py-1.5 text-[13px] sm:flex"
             title={agent.last_seen ? `آخر اتصال ${timeAgo(agent.last_seen)}` : "لم يتصل بعد"}>
             <span className={cn("led size-2", agent.online ? "led-online" : agent.last_seen ? "led-offline" : "led-unknown")} />
@@ -159,10 +165,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <span className="text-muted">{agent.online ? "متصل" : agent.last_seen ? "منقطع" : "بانتظار التثبيت"}</span>
           </Link>
         )}
-        <span className="hidden items-center gap-1.5 text-xs text-muted md:flex" title="البث المباشر للتحديثات">
-          <Activity className={cn("size-3.5", liveConnected ? "text-ok" : "text-muted")} />
-          {liveConnected ? "تحديث مباشر" : "إعادة الاتصال…"}
-        </span>
+        {storage === "server" && (
+          <span className="hidden items-center gap-1.5 text-xs text-muted md:flex" title="البث المباشر للتحديثات">
+            <Activity className={cn("size-3.5", liveConnected ? "text-ok" : "text-muted")} />
+            {liveConnected ? "تحديث مباشر" : "إعادة الاتصال…"}
+          </span>
+        )}
 
         <div className="ms-auto flex items-center gap-2">
           <button onClick={toggleTheme} className="grid size-9 place-items-center rounded-md border border-line bg-panel text-muted hover:text-ink"

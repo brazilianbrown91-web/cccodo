@@ -1,9 +1,11 @@
 "use client";
 
-import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, Download, HardDrive, KeyRound, Plus, RefreshCw, Trash2, Upload, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { Badge, Button, Field, Input, Loading, Modal, Mono, PageHeader, Panel, Select, Switch, Td, Th } from "@/components/ui";
 import { API_URL } from "@/lib/api";
+import { BrowserApi } from "@/lib/local";
 import { cn, dateTime, timeAgo } from "@/lib/format";
 import { PLAN_INFO, ROLE_HINT, ROLE_LABEL, TENANT_STATUS_LABEL } from "@/lib/labels";
 import { useApp, useCan, useLoad } from "@/lib/store";
@@ -298,13 +300,62 @@ function UsersSection() {
   );
 }
 
+
+function BrowserDataSection() {
+  const { toast, fail, setStorage } = useApp();
+  const router = useRouter();
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  function download() {
+    const blob = new Blob([BrowserApi.exportData()], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `netpulse-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast("تم تنزيل النسخة الاحتياطية");
+  }
+
+  async function restore(file: File) {
+    try {
+      BrowserApi.importData(await file.text());
+      toast("تمت استعادة البيانات. سجّل الدخول من جديد.");
+      setStorage("browser");
+      router.replace("/login");
+    } catch (e) { fail(e); }
+  }
+
+  return (
+    <Panel title="مكان حفظ البيانات" className="scroll-mt-20">
+      <div id="data" className="space-y-4 text-sm leading-7">
+        <p className="flex items-start gap-2">
+          <HardDrive className="mt-1 size-4 shrink-0 text-accent" />
+          <span>بياناتك (الأجهزة والفروع والفريق) محفوظة <b>داخل هذا المتصفح على هذا الجهاز فقط</b>. لا تُرسل إلى أي خادم.
+          إذا مسحت بيانات المتصفح أو فتحت الموقع من جهاز آخر فلن تظهر، لذلك نزّل نسخة احتياطية من وقت لآخر.</span>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={download}><Download className="size-4" /> تنزيل نسخة احتياطية</Button>
+          <Button onClick={() => fileRef.current?.click()}><Upload className="size-4" /> استعادة من نسخة</Button>
+          <input ref={fileRef} type="file" accept="application/json,.json" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) restore(f); e.target.value = ""; }} />
+        </div>
+        <p className="rounded-md bg-sunken p-3 text-xs leading-6 text-muted">
+          المراقبة الحية (متصل / غير متصل) والتحكم عن بُعد (إعادة التشغيل، الإيقاف، Wake-on-LAN) تحتاج تشغيل خادم NetPulse
+          والوكيل المحلي على جهاز داخل شبكتك. عندما تكون جاهزاً اختر «خادم NetPulse» من صفحة الدخول.
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
 export default function SettingsPage() {
+  const { storage } = useApp();
   return (
     <>
       <PageHeader title="الإعدادات" description="بيانات الشركة والاشتراك، تثبيت الوكيل المحلي، الفروع، وفريق العمل." />
       <div className="space-y-4">
         <CompanySection />
-        <AgentSection />
+        {storage === "browser" ? <BrowserDataSection /> : <AgentSection />}
         <BranchesSection />
         <UsersSection />
       </div>

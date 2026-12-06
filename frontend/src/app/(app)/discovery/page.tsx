@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { EyeOff, Plus, Radar, ScanLine } from "lucide-react";
 import { useState } from "react";
 import { DeviceFormModal } from "@/components/DeviceForm";
@@ -11,7 +12,7 @@ import { useApp, useCan, useLive, useLoad } from "@/lib/store";
 import type { Device } from "@/lib/types";
 
 export default function DiscoveryPage() {
-  const { api, toast, fail } = useApp();
+  const { api, toast, fail, storage } = useApp();
   const canEdit = useCan("admin");
   const list = useLoad((a) => a.discovered());
   const tenant = useLoad((a) => a.tenant());
@@ -50,6 +51,21 @@ export default function DiscoveryPage() {
   const usage = tenant.data?.usage;
   const left = usage && usage.limit !== null ? usage.limit - usage.used : null;
   const fresh = (d: Device) => Date.now() - new Date(d.first_seen).getTime() < 10 * 60 * 1000;
+
+  if (storage === "browser") {
+    return (
+      <>
+        <PageHeader title="الاكتشاف التلقائي" description="رصد الأجهزة الجديدة على شبكتك تلقائياً." />
+        <div className="rounded-panel border border-line bg-panel">
+          <Empty icon={Radar} title="الاكتشاف التلقائي يحتاج الوكيل المحلي"
+            action={<Link href="/devices" className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-white">أضف أجهزتك بالـ MAC</Link>}>
+            بياناتك الآن محفوظة في المتصفح، والمتصفح لا يستطيع فحص شبكتك. أضف أجهزتك يدوياً بعنوان MAC من صفحة الأجهزة،
+            أو شغّل خادم NetPulse والوكيل على جهازك ليكتشفها تلقائياً.
+          </Empty>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
