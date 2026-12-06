@@ -1,8 +1,9 @@
 "use client";
 
-import { Plus, Search, Server, Star } from "lucide-react";
+import { ListPlus, Plus, Search, Server, Star } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { BulkAddModal, ImportFromBrowser } from "@/components/BulkAdd";
 import { DeviceDrawer } from "@/components/DeviceDrawer";
 import { DeviceFormModal } from "@/components/DeviceForm";
 import { DeviceIcon } from "@/components/DeviceIcon";
@@ -20,6 +21,7 @@ export default function DevicesPage() {
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState<Device | null>(null);
   const [adding, setAdding] = useState(false);
+  const [bulk, setBulk] = useState(false);
   const devices = useLoad((api) => api.devices());
   const branches = useLoad((api) => api.branches());
 
@@ -50,8 +52,13 @@ export default function DevicesPage() {
       <PageHeader
         title="الأجهزة"
         description="كل الأجهزة المسجلة في حسابك. اضغط على أي جهاز لعرض تفاصيله والتحكم به عن بُعد."
-        actions={canEdit && <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" /> إضافة جهاز يدوياً</Button>}
+        actions={canEdit && <>
+          <Button onClick={() => setBulk(true)}><ListPlus className="size-4" /> إضافة عدة أجهزة</Button>
+          <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" /> إضافة جهاز يدوياً</Button>
+        </>}
       />
+
+      {canEdit && <ImportFromBrowser onDone={() => devices.reload()} />}
 
       <div className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-60 flex-1">
@@ -116,6 +123,7 @@ export default function DevicesPage() {
       {rows.length > 0 && <p className="mt-2 text-xs text-muted">{rows.length} من {devices.data?.length} جهاز</p>}
 
       <DeviceDrawer device={open} onClose={() => setOpen(null)} onChanged={() => devices.reload()} />
+      <BulkAddModal open={bulk} onClose={() => setBulk(false)} onDone={() => devices.reload()} />
       <DeviceFormModal open={adding} onClose={() => setAdding(false)} mode="add" onSaved={() => devices.reload()} />
     </>
   );
