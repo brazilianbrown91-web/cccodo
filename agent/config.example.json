@@ -10,7 +10,6 @@
   "interface": null,
   "resolve_hostnames": true,
 
-  "simulate": false,
   "webhook_allow_public": false,
   "log_level": "INFO",
 
@@ -21,10 +20,6 @@
       "key_file": null,
       "os": "linux"
     },
-    "by_mac": {
-      "B8:27:EB:12:34:09": { "username": "pi", "password": "raspberry", "os": "linux" },
-      "4C:5E:0C:10:20:01": { "username": "admin", "password": "", "os": "routeros" },
-      "F8:BC:12:01:02:07": { "username": "Administrator", "password": "", "os": "windows" }
-    }
+    "by_mac": {}
   }
 }

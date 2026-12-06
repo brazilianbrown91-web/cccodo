@@ -1,23 +1,19 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { API_URL, ApiError, DEMO_ONLY, HttpApi, type Api } from "./api";
-import { DemoApi } from "./demo";
+import { ApiError, HttpApi, type Api } from "./api";
 import type { LiveEvent, Session } from "./types";
 
-export type Mode = "demo" | "live";
 type Theme = "dark" | "light";
 interface Toast { id: number; kind: "ok" | "bad" | "warn" | "info"; text: string }
 
 interface AppState {
   ready: boolean;
-  mode: Mode;
   api: Api;
   session: Session | null;
   theme: Theme;
   liveConnected: boolean;
   setSession(s: Session | null): void;
-  setMode(m: Mode): void;
   toggleTheme(): void;
   logout(): void;
   toast(text: string, kind?: Toast["kind"]): void;
@@ -27,12 +23,10 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null);
-const MODE_KEY = "netpulse-mode";
-const SESSION_KEY = (m: Mode) => `netpulse-session-${m}`;
+const SESSION_KEY = "netpulse-session";
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [mode, setModeState] = useState<Mode>("demo");
   const [session, setSessionState] = useState<Session | null>(null);
   const [theme, setTheme] = useState<Theme>("dark");
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -40,9 +34,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toastSeq = useRef(0);
 
   useEffect(() => {
-    const m = DEMO_ONLY ? "demo" : (localStorage.getItem(MODE_KEY) as Mode) || (API_URL ? "live" : "demo");
-    setModeState(m);
-    const raw = localStorage.getItem(SESSION_KEY(m));
+    // Clean up keys left by the old demo build.
+    ["netpulse-mode", "netpulse-session-demo", "netpulse-session-live", "netpulse-demo"].forEach((k) => localStorage.removeItem(k));
+    const raw = localStorage.getItem(SESSION_KEY);
     if (raw) {
       try {
         setSessionState(JSON.parse(raw));
@@ -56,43 +50,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setSession = useCallback((s: Session | null) => {
     setSessionState(s);
-    const key = SESSION_KEY(mode);
-    if (s) localStorage.setItem(key, JSON.stringify(s));
-    else localStorage.removeItem(key);
-  }, [mode]);
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else localStorage.removeItem(SESSION_KEY);
+  }, []);
 
   const logout = useCallback(() => setSession(null), [setSession]);
 
-  const api = useMemo<Api>(() => {
-    if (mode === "demo") {
-      const d = new DemoApi();
-      if (session) d.setSession(session.token);
-      return d;
-    }
-    return new HttpApi(session?.token ?? null, () => {
-      localStorage.removeItem(SESSION_KEY("live"));
-      setSessionState(null);
-    });
-  }, [mode, session?.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  const api = useMemo<HttpApi>(() => new HttpApi(session?.token ?? null, () => {
+    localStorage.removeItem(SESSION_KEY);
+    setSessionState(null);
+  }), [session?.token]);
 
   useEffect(() => {
-    if (!session || !api.onConnection) return;
+    if (!session) return;
     return api.onConnection(setLiveConnected);
   }, [api, session]);
 
-  useEffect(() => () => { if (api instanceof HttpApi) api.close(); }, [api]);
-
-  const setMode = useCallback((m: Mode) => {
-    localStorage.setItem(MODE_KEY, m);
-    setModeState(m);
-    const raw = localStorage.getItem(SESSION_KEY(m));
-    let s: Session | null = raw ? JSON.parse(raw) : null;
-    if (!s && m === "demo") {
-      s = DemoApi.quickSession("tenant");
-      localStorage.setItem(SESSION_KEY("demo"), JSON.stringify(s));
-    }
-    setSessionState(s);
-  }, []);
+  useEffect(() => () => api.close(), [api]);
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => {
@@ -113,7 +87,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast(e instanceof ApiError || e instanceof Error ? e.message : "حدث خطأ غير متوقع", "bad");
   }, [toast]);
 
-  const value: AppState = { ready, mode, api, session, theme, liveConnected, setSession, setMode, toggleTheme, logout, toast, fail, toasts, dismiss };
+  const value: AppState = { ready, api, session, theme, liveConnected, setSession, toggleTheme, logout, toast, fail, toasts, dismiss };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -12,7 +12,6 @@ machine and are never sent to the cloud.
 
 Usage:
     python agent.py                 # run with ./config.json
-    python agent.py --simulate      # fake network, for home testing
     python agent.py --scan-once     # print one scan and exit (diagnostics)
 """
 from __future__ import annotations
@@ -24,7 +23,6 @@ import ipaddress
 import json
 import logging
 import platform
-import random
 import re
 import shutil
 import socket
@@ -66,19 +64,29 @@ class Config:
     scan_method: str = "auto"  # auto|arp-scan|scapy|ping
     interface: str | None = None
     resolve_hostnames: bool = True
-    simulate: bool = False
     webhook_allow_public: bool = False
     credentials: dict[str, Any] = field(default_factory=dict)
     log_level: str = "INFO"
 
     @classmethod
     def load(cls, path: Path) -> Config:
-        if not path.exists():
-            sys.exit(f"Config file not found: {path}\nCopy config.example.json to config.json and paste your API_KEY.")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        data = {k.lower(): v for k, v in data.items()}
+        data: dict[str, Any] = {}
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            data = {k.lower(): v for k, v in data.items()}
         if not data.get("api_key") or "PASTE" in str(data.get("api_key")):
-            sys.exit("Please paste your TENANT_API_KEY into config.json (field \"api_key\").")
+            if not sys.stdin.isatty():
+                sys.exit(f"No API key. Put your TENANT_API_KEY in {path} (field \"api_key\").")
+            print("\nNetPulse agent: first-time setup")
+            print("Copy the API key shown after you registered your company")
+            print("(or from the dashboard: Settings -> Local agent), then paste it here.\n")
+            key = input("API key (np_live_...): ").strip()
+            if not key.startswith("np_"):
+                sys.exit("That doesn't look like a NetPulse API key (it starts with np_live_).")
+            data["api_key"] = key
+            data.setdefault("server_url", "http://localhost:8000")
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(f"Saved to {path}\n")
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in data.items() if k in known})
 
@@ -146,10 +154,21 @@ def ping(ip: str, timeout: float = 1.0) -> float | None:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 1.5)
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None
-    if out.returncode != 0:
-        return None
+    if out.returncode != 0 or (IS_WINDOWS and "TTL=" not in out.stdout.upper()):
+        return None  # Windows returns 0 for "Destination host unreachable"
     m = re.search(r"time[=<]\s*([\d.]+)\s*ms", out.stdout)
     return float(m.group(1)) if m else round((time.perf_counter() - start) * 1000, 1)
+
+
+def is_real_host(ip: str, mac: str) -> bool:
+    """Drop broadcast/multicast entries that ARP tables (notably Windows `arp -a`) list."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if addr.is_multicast or addr.is_unspecified or ip.endswith(".255") or ip == "255.255.255.255":
+        return False
+    return not int(mac[:2], 16) & 1 and mac != "00:00:00:00:00:00"
 
 
 def neighbour_table() -> dict[str, str]:
@@ -159,7 +178,7 @@ def neighbour_table() -> dict[str, str]:
     if proc.exists():
         for line in proc.read_text().splitlines()[1:]:
             parts = line.split()
-            if len(parts) >= 4 and parts[3] != "00:00:00:00:00:00":
+            if len(parts) >= 4 and is_real_host(parts[0], normalize_mac(parts[3])):
                 table[parts[0]] = normalize_mac(parts[3])
         return table
     cmd = ["arp", "-a"]
@@ -170,7 +189,7 @@ def neighbour_table() -> dict[str, str]:
     for line in out.splitlines():
         ip_m = re.search(r"(\d+\.\d+\.\d+\.\d+)", line)
         mac_m = MAC_RE.search(line)
-        if ip_m and mac_m:
+        if ip_m and mac_m and is_real_host(ip_m.group(1), normalize_mac(mac_m.group(0))):
             table[ip_m.group(1)] = normalize_mac(mac_m.group(0))
     return table
 
@@ -270,48 +289,6 @@ def own_mac() -> str | None:
     if (node >> 40) & 1:  # random node id, not a real MAC
         return None
     return ":".join(f"{(node >> s) & 0xFF:02X}" for s in range(40, -1, -8))
-
-
-# --------------------------------------------------------------------------- simulation
-class Simulator:
-    """Fake office network for home testing (`--simulate` or "simulate": true)."""
-
-    def __init__(self) -> None:
-        rnd = random.Random(42)
-        prefixes = ["B8:27:EB", "3C:2A:F4", "F8:BC:12", "4C:5E:0C", "24:0A:C4", "E8:AB:FA", "3C:EF:8C", "54:EE:75"]
-        self.devices = [
-            {"mac": f"{prefixes[i % len(prefixes)]}:{rnd.randint(0, 255):02X}:{rnd.randint(0, 255):02X}:{i:02X}",
-             "ip": f"192.168.50.{10 + i}", "hostname": f"sim-device-{i:02d}", "up": True}
-            for i in range(12)
-        ]
-
-    def adopt(self, registered: list[dict[str, Any]]) -> None:
-        """Simulate the tenant's already-registered devices too, so they stay online in home tests."""
-        known = {d["mac"].upper() for d in self.devices}
-        for r in registered:
-            if r.get("mac") and r["mac"].upper() not in known:
-                self.devices.append({"mac": r["mac"], "ip": r.get("ip") or "192.168.50.200", "hostname": None, "up": True})
-
-    def scan(self) -> list[dict[str, Any]]:
-        for d in self.devices:
-            if random.random() < 0.05:
-                d["up"] = not d["up"]
-        if random.random() < 0.1 and len(self.devices) < 25:
-            n = len(self.devices)
-            self.devices.append({"mac": f"DA:{random.randint(0, 255):02X}:00:00:00:{n:02X}", "ip": f"192.168.50.{10 + n}",
-                                 "hostname": None, "up": True})
-        return [{"mac": d["mac"], "ip": d["ip"], "hostname": d["hostname"],
-                 "latency_ms": round(random.uniform(1, 30) if random.random() > 0.05 else random.uniform(300, 500), 1)}
-                for d in self.devices if d["up"]]
-
-    def execute(self, action: str, device: dict[str, Any]) -> tuple[bool, str]:
-        time.sleep(random.uniform(1, 3))
-        for d in self.devices:
-            if d["mac"].upper() == str(device.get("mac", "")).upper():
-                d["up"] = action != "shutdown"
-        if random.random() < 0.1:
-            return False, "محاكاة: انتهت مهلة الاتصال بالجهاز"
-        return True, f"محاكاة: تم تنفيذ {action} بنجاح"
 
 
 # --------------------------------------------------------------------------- executors
@@ -443,11 +420,9 @@ def run_webhook(action: str, device: dict[str, Any], cfg: Config) -> tuple[bool,
     return (True, "تم فصل الطاقة وإعادتها") if ok else (False, f"فشل إعادة الطاقة: {info}")
 
 
-def execute(cmd: dict[str, Any], cfg: Config, sim: Simulator | None) -> tuple[bool, str]:
+def execute(cmd: dict[str, Any], cfg: Config) -> tuple[bool, str]:
     action = cmd["action"]
     device = cmd["device"]
-    if sim:
-        return sim.execute(action, device)
     if action == "wol":
         if device.get("control_method") == "webhook" and (device.get("control_config") or {}).get("on_url"):
             return run_webhook(action, device, cfg)
@@ -467,10 +442,9 @@ def execute(cmd: dict[str, Any], cfg: Config, sim: Simulator | None) -> tuple[bo
 class Agent:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
-        self.sim = Simulator() if cfg.simulate else None
         self.ws = None
         self.seen_commands: set[int] = set()
-        self.hostname = socket.gethostname() + (" (simulated)" if cfg.simulate else "")
+        self.hostname = socket.gethostname()
         self.scan_now: asyncio.Event | None = None
 
     # REST -------------------------------------------------------------
@@ -504,7 +478,7 @@ class Agent:
     # loops --------------------------------------------------------------
     def heartbeat_data(self) -> dict[str, Any]:
         return {"hostname": self.hostname, "version": VERSION, "local_ip": local_ip(),
-                "subnet": ",".join(str(n) for n in detect_subnets(self.cfg)) if not self.sim else "192.168.50.0/24"}
+                "subnet": ",".join(str(n) for n in detect_subnets(self.cfg))}
 
     async def heartbeat_loop(self) -> None:
         while True:
@@ -520,7 +494,7 @@ class Agent:
             self.scan_now.clear()
             started = time.time()
             try:
-                devices = self.sim.scan() if self.sim else await asyncio.to_thread(scan_network, self.cfg)
+                devices = await asyncio.to_thread(scan_network, self.cfg)
                 await self.send("scan", {"devices": devices, "full_scan": True}, "/api/agent/scan")
                 log.info("scan reported %d devices in %.1fs", len(devices), time.time() - started)
             except Exception as exc:  # noqa: BLE001
@@ -551,7 +525,7 @@ class Agent:
         log.info("command #%s %s → %s (%s)", cid, cmd["action"], name, cmd["device"].get("ip"))
         await self.report(cid, "running", None)
         try:
-            ok, info = await asyncio.to_thread(execute, cmd, self.cfg, self.sim)
+            ok, info = await asyncio.to_thread(execute, cmd, self.cfg)
         except Exception as exc:  # noqa: BLE001
             ok, info = False, f"agent error: {exc}"
         log.info("command #%s %s: %s", cid, "OK" if ok else "FAILED", info)
@@ -601,13 +575,10 @@ class Agent:
             backoff = min(backoff * 2, 60)
 
     async def run(self) -> None:
-        log.info("NetPulse agent %s → %s%s", VERSION, self.cfg.server_url, " [SIMULATION]" if self.sim else "")
+        log.info("NetPulse agent %s -> %s", VERSION, self.cfg.server_url)
         try:
             info = await self.rest("GET", "/api/agent/ping")
             log.info("authenticated as tenant: %s", info.get("tenant"))
-            if self.sim:
-                hb = await self.rest("POST", "/api/agent/heartbeat", self.heartbeat_data())
-                self.sim.adopt((hb.get("config") or {}).get("registered", []))
         except Exception as exc:  # noqa: BLE001
             log.error("cannot reach server or invalid key: %s", exc)
         await asyncio.gather(self.ws_loop(), self.heartbeat_loop(), self.scan_loop(), self.poll_loop())
@@ -616,7 +587,6 @@ class Agent:
 def main() -> None:
     parser = argparse.ArgumentParser(description="NetPulse local agent")
     parser.add_argument("--config", default=str(Path(__file__).with_name("config.json")))
-    parser.add_argument("--simulate", action="store_true", help="simulate a network (home testing)")
     parser.add_argument("--scan-once", action="store_true", help="scan the LAN, print JSON and exit")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
@@ -628,8 +598,6 @@ def main() -> None:
         return
 
     cfg = Config.load(Path(args.config))
-    if args.simulate:
-        cfg.simulate = True
     logging.basicConfig(level=logging.DEBUG if args.verbose else getattr(logging, cfg.log_level.upper(), logging.INFO),
                         format="%(asctime)s %(levelname)s %(message)s")
     try:

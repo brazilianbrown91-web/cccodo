@@ -12,7 +12,7 @@ import { useApp } from "@/lib/store";
 import type { Plan, Session } from "@/lib/types";
 
 export default function RegisterPage() {
-  const { api, setSession, fail, mode } = useApp();
+  const { api, setSession, fail } = useApp();
   const router = useRouter();
   const [form, setForm] = useState({ company_name: "", full_name: "", email: "", password: "", plan: "pro" as Plan });
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ export default function RegisterPage() {
       <div className="mx-auto max-w-2xl">
         <Logo />
         <h1 className="mt-10 text-2xl font-extrabold">إنشاء حساب شركة</h1>
-        <p className="mt-1 text-sm text-muted">تجربة مجانية لمدة 14 يوماً. لا حاجة لبطاقة دفع.{mode === "demo" && " (وضع التجربة: الحساب يُنشأ داخل المتصفح فقط)"}</p>
+        <p className="mt-1 text-sm text-muted">أنشئ حساب شركتك، ثم سجّل أجهزتك بنفسك.</p>
         <form onSubmit={submit} className="mt-6 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="اسم الشركة"><Input required minLength={2} value={form.company_name} onChange={set("company_name")} /></Field>
