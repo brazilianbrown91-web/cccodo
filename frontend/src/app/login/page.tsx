@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/Shell";
+import { StorageChoice } from "@/components/StorageChoice";
 import { Button, Field, Input } from "@/components/ui";
 import { useApp } from "@/lib/store";
 import type { Session } from "@/lib/types";
@@ -72,6 +73,7 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-muted">
             ادخل إلى لوحة تحكم شركتك.
           </p>
+          <StorageChoice />
           <form onSubmit={submit} className="mt-6 space-y-4">
             <Field label="البريد الإلكتروني">
               <Input type="email" dir="ltr" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" />

@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, HttpApi, type Api } from "./api";
+import { ApiError, DEFAULT_STORAGE, HttpApi, type Api, type Storage } from "./api";
+import { BrowserApi } from "./local";
 import type { LiveEvent, Session } from "./types";
 
 type Theme = "dark" | "light";
@@ -10,6 +11,8 @@ interface Toast { id: number; kind: "ok" | "bad" | "warn" | "info"; text: string
 interface AppState {
   ready: boolean;
   api: Api;
+  storage: Storage;
+  setStorage(s: Storage): void;
   session: Session | null;
   theme: Theme;
   liveConnected: boolean;
@@ -23,10 +26,12 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null);
-const SESSION_KEY = "netpulse-session";
+const STORAGE_KEY = "netpulse-storage";
+const SESSION_KEY = (s: Storage) => `netpulse-session-${s}`;
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [storage, setStorageState] = useState<Storage>(DEFAULT_STORAGE);
   const [session, setSessionState] = useState<Session | null>(null);
   const [theme, setTheme] = useState<Theme>("dark");
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -35,8 +40,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Clean up keys left by the old demo build.
-    ["netpulse-mode", "netpulse-session-demo", "netpulse-session-live", "netpulse-demo"].forEach((k) => localStorage.removeItem(k));
-    const raw = localStorage.getItem(SESSION_KEY);
+    ["netpulse-mode", "netpulse-session-demo", "netpulse-session-live", "netpulse-demo", "netpulse-demo-v1", "netpulse-session"].forEach((k) => localStorage.removeItem(k));
+    const st = (localStorage.getItem(STORAGE_KEY) as Storage) || DEFAULT_STORAGE;
+    setStorageState(st);
+    const raw = localStorage.getItem(SESSION_KEY(st));
     if (raw) {
       try {
         setSessionState(JSON.parse(raw));
@@ -50,23 +57,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setSession = useCallback((s: Session | null) => {
     setSessionState(s);
-    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-    else localStorage.removeItem(SESSION_KEY);
+    if (s) localStorage.setItem(SESSION_KEY(storage), JSON.stringify(s));
+    else localStorage.removeItem(SESSION_KEY(storage));
+  }, [storage]);
+
+  const setStorage = useCallback((st: Storage) => {
+    localStorage.setItem(STORAGE_KEY, st);
+    setStorageState(st);
+    const raw = localStorage.getItem(SESSION_KEY(st));
+    setSessionState(raw ? JSON.parse(raw) : null);
   }, []);
 
   const logout = useCallback(() => setSession(null), [setSession]);
 
-  const api = useMemo<HttpApi>(() => new HttpApi(session?.token ?? null, () => {
-    localStorage.removeItem(SESSION_KEY);
-    setSessionState(null);
-  }), [session?.token]);
+  const api = useMemo<Api>(() => {
+    if (storage === "browser") return new BrowserApi(session?.token);
+    return new HttpApi(session?.token ?? null, () => {
+      localStorage.removeItem(SESSION_KEY("server"));
+      setSessionState(null);
+    });
+  }, [storage, session?.token]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !api.onConnection) return;
     return api.onConnection(setLiveConnected);
   }, [api, session]);
 
-  useEffect(() => () => api.close(), [api]);
+  useEffect(() => () => { if (api instanceof HttpApi) api.close(); }, [api]);
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => {
@@ -87,7 +104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast(e instanceof ApiError || e instanceof Error ? e.message : "حدث خطأ غير متوقع", "bad");
   }, [toast]);
 
-  const value: AppState = { ready, api, session, theme, liveConnected, setSession, toggleTheme, logout, toast, fail, toasts, dismiss };
+  const value: AppState = { ready, api, storage, setStorage, session, theme, liveConnected, setSession, toggleTheme, logout, toast, fail, toasts, dismiss };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

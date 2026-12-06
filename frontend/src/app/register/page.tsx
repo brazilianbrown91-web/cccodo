@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "@/components/Shell";
+import { StorageChoice } from "@/components/StorageChoice";
 import { Button, Field, Input, Modal } from "@/components/ui";
 import { cn } from "@/lib/format";
 import { PLAN_INFO } from "@/lib/labels";
@@ -24,6 +25,11 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       const r = await api.register(form);
+      if (!r.api_key) {
+        setSession({ token: r.token, user: r.user, tenant: r.tenant });
+        router.replace("/devices");
+        return;
+      }
       setCreated({ session: { token: r.token, user: r.user, tenant: r.tenant }, key: r.api_key || "" });
     } catch (err) {
       fail(err);
@@ -40,6 +46,7 @@ export default function RegisterPage() {
         <Logo />
         <h1 className="mt-10 text-2xl font-extrabold">إنشاء حساب شركة</h1>
         <p className="mt-1 text-sm text-muted">أنشئ حساب شركتك، ثم سجّل أجهزتك بنفسك.</p>
+        <div className="max-w-xl"><StorageChoice /></div>
         <form onSubmit={submit} className="mt-6 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="اسم الشركة"><Input required minLength={2} value={form.company_name} onChange={set("company_name")} /></Field>

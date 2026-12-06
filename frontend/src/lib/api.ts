@@ -26,8 +26,12 @@ export interface RegisterInput {
   plan: Plan;
 }
 
-/** Everything the UI needs, implemented by HttpApi against the backend. */
+/** Where the data lives: the NetPulse server, or this browser's storage (no server needed). */
+export type Storage = "server" | "browser";
+
+/** Everything the UI needs. Implemented by HttpApi (server) and BrowserApi (lib/local.ts). */
 export interface Api {
+  readonly storage: Storage;
   login(email: string, password: string): Promise<Session>;
   register(input: RegisterInput): Promise<Session & { api_key?: string }>;
   me(): Promise<{ user: User; tenant: Tenant | null; usage: Usage | null }>;
@@ -96,7 +100,11 @@ function qs(params: object = {}): string {
   return entries.length ? "?" + new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString() : "";
 }
 
+/** Default storage for this build: GitHub Pages uses "browser" so it works without installing anything. */
+export const DEFAULT_STORAGE: Storage = process.env.NEXT_PUBLIC_DEFAULT_STORAGE === "browser" ? "browser" : "server";
+
 export class HttpApi implements Api {
+  readonly storage = "server" as const;
   private ws: WebSocket | null = null;
   private handlers = new Set<(e: LiveEvent) => void>();
   private connHandlers = new Set<(c: boolean) => void>();
