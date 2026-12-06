@@ -1,12 +1,16 @@
 # Publishes the dashboard to GitHub Pages:
 #   https://<owner>.github.io/<repo>/
-# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# Recommended one-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
 name: Deploy dashboard to GitHub Pages
 
 on:
   push:
     branches: [main]
-    paths: ["frontend/**", ".github/workflows/pages.yml"]
+  # If Pages is still set to "Deploy from a branch", GitHub's own build publishes the raw
+  # repository after every push and hides the dashboard. Re-deploy right after it.
+  workflow_run:
+    workflows: ["pages build and deployment"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
