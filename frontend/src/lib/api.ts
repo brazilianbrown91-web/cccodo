@@ -26,9 +26,8 @@ export interface RegisterInput {
   plan: Plan;
 }
 
-/** Everything the UI needs. Implemented by HttpApi (live backend) and DemoApi (in-browser simulator). */
+/** Everything the UI needs, implemented by HttpApi against the backend. */
 export interface Api {
-  readonly mode: "live" | "demo";
   login(email: string, password: string): Promise<Session>;
   register(input: RegisterInput): Promise<Session & { api_key?: string }>;
   me(): Promise<{ user: User; tenant: Tenant | null; usage: Usage | null }>;
@@ -78,7 +77,7 @@ export interface Api {
   adminUpdateTenant(id: number, input: { plan?: Plan; status?: Tenant["status"]; device_limit_override?: number | null; clear_override?: boolean }): Promise<AdminTenant>;
   adminResetKey(id: number): Promise<{ api_key: string; prefix: string }>;
 
-  /** Live events (WebSocket in live mode, simulator in demo mode). Returns an unsubscribe function. */
+  /** Live events over the dashboard WebSocket. Returns an unsubscribe function. */
   subscribe(handler: (e: LiveEvent) => void): () => void;
   /** Connection state of the live channel. */
   onConnection?(handler: (connected: boolean) => void): () => void;
@@ -90,9 +89,7 @@ export class ApiError extends Error {
   }
 }
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
-/** Public demo build (e.g. GitHub Pages): only the in-browser simulator is available. */
-export const DEMO_ONLY = process.env.NEXT_PUBLIC_DEMO_ONLY === "true";
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
 function qs(params: object = {}): string {
   const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "");
@@ -100,7 +97,6 @@ function qs(params: object = {}): string {
 }
 
 export class HttpApi implements Api {
-  readonly mode = "live" as const;
   private ws: WebSocket | null = null;
   private handlers = new Set<(e: LiveEvent) => void>();
   private connHandlers = new Set<(c: boolean) => void>();
@@ -110,7 +106,6 @@ export class HttpApi implements Api {
   constructor(private token: string | null, private onUnauthorized?: () => void) {}
 
   private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
-    if (!API_URL) throw new ApiError(0, "لم يتم إعداد عنوان الخادم (NEXT_PUBLIC_API_URL). استخدم وضع التجربة أو اضبط العنوان.");
     let res: Response;
     try {
       res = await fetch(API_URL + path, {
@@ -122,7 +117,7 @@ export class HttpApi implements Api {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new ApiError(0, "تعذر الاتصال بالخادم. تأكد من تشغيل الـ Backend على " + API_URL);
+      throw new ApiError(0, "تعذر الاتصال بالخادم. تأكد أن نافذة الخادم (Backend) شغالة على " + API_URL);
     }
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));

@@ -1,13 +1,11 @@
 "use client";
 
-import { Building2, Crown, FlaskConical, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/Shell";
 import { Button, Field, Input } from "@/components/ui";
-import { API_URL } from "@/lib/api";
-import { DemoApi } from "@/lib/demo";
 import { useApp } from "@/lib/store";
 import type { Session } from "@/lib/types";
 
@@ -37,7 +35,7 @@ function PortPanel() {
 }
 
 export default function LoginPage() {
-  const { api, mode, setMode, setSession, session, ready, fail, theme, toggleTheme } = useApp();
+  const { api, setSession, session, ready, fail, theme, toggleTheme } = useApp();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -60,13 +58,6 @@ export default function LoginPage() {
     }
   }
 
-  function enterDemo(role: "tenant" | "admin") {
-    const s = DemoApi.quickSession(role);
-    localStorage.setItem("netpulse-session-demo", JSON.stringify(s));
-    if (mode === "demo") setSession(s);
-    else setMode("demo"); // picks up the stored demo session
-  }
-
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
       <div className="flex flex-col px-6 py-8 sm:px-12">
@@ -79,7 +70,7 @@ export default function LoginPage() {
         <div className="mx-auto my-auto w-full max-w-sm py-10">
           <h1 className="text-2xl font-extrabold">تسجيل الدخول</h1>
           <p className="mt-1 text-sm text-muted">
-            {mode === "demo" ? "أنت في وضع التجربة المنزلية: أي بريد وكلمة مرور تعمل." : "ادخل إلى لوحة تحكم شركتك."}
+            ادخل إلى لوحة تحكم شركتك.
           </p>
           <form onSubmit={submit} className="mt-6 space-y-4">
             <Field label="البريد الإلكتروني">
@@ -90,23 +81,10 @@ export default function LoginPage() {
             </Field>
             <Button variant="primary" className="w-full" loading={busy}>دخول</Button>
           </form>
-          {mode === "live" && !API_URL && (
-            <p className="mt-3 rounded-md bg-warn/10 p-3 text-xs leading-5 text-warn">
-              لم يتم ضبط NEXT_PUBLIC_API_URL، لذلك لا يوجد خادم للاتصال به. استخدم وضع التجربة أدناه أو اضبط العنوان في ملف ‎.env.local
-            </p>
-          )}
           <p className="mt-5 text-sm text-muted">
-            شركة جديدة؟ <Link href="/register" className="font-semibold text-accent hover:underline">أنشئ حساباً مجانياً لمدة 14 يوماً</Link>
+            شركة جديدة؟ <Link href="/register" className="font-semibold text-accent hover:underline">سجّل شركتك الآن</Link>
           </p>
 
-          <div className="mt-8 rounded-panel border border-warn/30 bg-warn/5 p-4">
-            <p className="flex items-center gap-2 text-sm font-bold"><FlaskConical className="size-4 text-warn" /> التجربة المنزلية</p>
-            <p className="mt-1 text-xs leading-5 text-muted">شبكة ووكيل محليان محاكيان داخل المتصفح. جرّب الاكتشاف والأوامر والتنبيهات دون أي خادم.</p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button size="sm" onClick={() => enterDemo("tenant")}><Building2 className="size-4" /> كشركة عميلة</Button>
-              <Button size="sm" onClick={() => enterDemo("admin")}><Crown className="size-4" /> كمالك المنصة</Button>
-            </div>
-          </div>
         </div>
       </div>
 

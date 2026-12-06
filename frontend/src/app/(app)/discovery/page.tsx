@@ -11,7 +11,7 @@ import { useApp, useCan, useLive, useLoad } from "@/lib/store";
 import type { Device } from "@/lib/types";
 
 export default function DiscoveryPage() {
-  const { api, toast, fail, mode } = useApp();
+  const { api, toast, fail } = useApp();
   const canEdit = useCan("admin");
   const list = useLoad((a) => a.discovered());
   const tenant = useLoad((a) => a.tenant());
@@ -64,7 +64,6 @@ export default function DiscoveryPage() {
           آخر فحص: <b>{timeAgo(lastScan || tenant.data?.agent.last_seen)}</b></span>
         {usage && <span>الأجهزة المسجلة: <b className="tabular-nums">{usage.used} / {usage.limit ?? "∞"}</b>
           {left !== null && <span className={cn("ms-2", left <= 0 ? "text-bad" : "text-muted")}>{left <= 0 ? "وصلت للحد الأقصى، قم بترقية الباقة" : `يمكنك تسجيل ${left} أجهزة إضافية`}</span>}</span>}
-        {mode === "demo" && <span className="text-muted">في وضع التجربة تظهر أجهزة جديدة تلقائياً كل فترة.</span>}
       </div>
 
       <div className="overflow-hidden rounded-panel border border-line bg-panel">

@@ -23,7 +23,7 @@ function CopyBox({ text, multiline }: { text: string; multiline?: boolean }) {
 }
 
 function AgentSection() {
-  const { api, fail, toast, mode } = useApp();
+  const { api, fail, toast } = useApp();
   const isOwner = useCan("owner");
   const t = useLoad((a) => a.tenant());
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -79,7 +79,7 @@ function AgentSection() {
           )}
           <ol className="list-decimal space-y-4 ps-5 marker:font-bold marker:text-accent">
             <li>
-              <p className="font-semibold">انسخ مجلد <Mono>agent</Mono> إلى Raspberry Pi أو Orange Pi أو أي جهاز يعمل دائماً داخل الشبكة، ثم ثبّت المتطلبات:</p>
+              <p className="font-semibold">على ويندوز: شغّل <Mono>start.bat</Mono> وسيطلب الوكيل المفتاح أول مرة. على Raspberry Pi أو Linux انسخ مجلد <Mono>agent</Mono> وثبّت المتطلبات:</p>
               <CopyBox multiline text={`sudo apt install -y python3-venv arp-scan snmp\ncd agent && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`} />
             </li>
             <li>
@@ -89,12 +89,11 @@ function AgentSection() {
             <li>
               <p className="font-semibold">شغّل الوكيل (يحتاج صلاحية root لفحص ARP):</p>
               <CopyBox text="sudo .venv/bin/python agent.py" />
-              <p className="mt-1 text-xs text-muted">للتشغيل الدائم عند الإقلاع استخدم ملف <Mono>netpulse-agent.service</Mono> المرفق. للتجربة دون شبكة حقيقية أضف <Mono>--simulate</Mono>.</p>
+              <p className="mt-1 text-xs text-muted">للتشغيل الدائم عند الإقلاع استخدم ملف <Mono>netpulse-agent.service</Mono> المرفق.</p>
             </li>
           </ol>
           <p className="rounded-md bg-sunken p-3 text-xs leading-6 text-muted">
             يتصل الوكيل بالسحابة باتصال صادر فقط (HTTPS/WSS)، فلا حاجة لفتح منافذ على الراوتر. كلمات مرور SSH للأجهزة تُكتب في config.json على الوكيل ولا تُرسل إلى السحابة أبداً.
-            {mode === "demo" && " أنت الآن في وضع التجربة، والوكيل الظاهر محاكى."}
           </p>
         </div>
       </div>

@@ -8,7 +8,7 @@ NetPulse is a multi-tenant SaaS for remote monitoring and control of network dev
 │                                                                              │
 │   Next.js Dashboard (frontend/)  ── REST + WS ──►  FastAPI (backend/)        │
 │   • Arabic RTL, Dark/Light                         • JWT auth, RBAC          │
-│   • Demo / Home Test Mode (in-browser simulator)   • Tenant isolation        │
+│   • Live updates over WebSocket                    • Tenant isolation        │
 │   • Super Admin panel                              • Command queue           │
 │                                                    • Offline monitor + alerts│
 │                                                    • SQLite / PostgreSQL     │
@@ -40,7 +40,6 @@ agent picks them up by polling `GET /api/agent/commands`.
 │   ├── requirements.txt
 │   ├── Dockerfile
 │   ├── .env.example
-│   ├── seed.py                  # demo tenant with branches/devices/history
 │   ├── tests/test_api.py        # end-to-end API smoke test
 │   └── app/
 │       ├── main.py              # app factory, routers, startup tasks
@@ -71,7 +70,7 @@ agent picks them up by polling `GET /api/agent/commands`.
 │   └── src/
 │       ├── app/                 # routes (login, register, dashboard, devices, …)
 │       ├── components/          # UI kit, layout shell, device drawer, modals
-│       └── lib/                 # api client, demo simulator, types, i18n labels
+│       └── lib/                 # api client, types, i18n labels
 └── agent/
     ├── agent.py                 # the local agent
     ├── config.example.json      # paste API_KEY here

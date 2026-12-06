@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, Bell, Building2, FlaskConical, LayoutDashboard, LogOut, Menu, Moon, Radar, ScrollText, Server, Settings,
+  Activity, Bell, Building2, LayoutDashboard, LogOut, Menu, Moon, Radar, ScrollText, Server, Settings,
   Sun, TerminalSquare, X, Crown,
 } from "lucide-react";
 import Link from "next/link";
@@ -9,10 +9,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cn, timeAgo } from "@/lib/format";
 import { ACTION_LABEL, ROLE_LABEL } from "@/lib/labels";
-import { DEMO_ONLY } from "@/lib/api";
 import { useApp, useLive } from "@/lib/store";
 import type { AgentStatus } from "@/lib/types";
-import { Switch } from "./ui";
 
 const TENANT_NAV = [
   { href: "/dashboard", label: "لوحة التحكم", icon: LayoutDashboard },
@@ -40,7 +38,7 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  const { ready, session, api, mode, setMode, theme, toggleTheme, logout, liveConnected, toast } = useApp();
+  const { ready, session, api, theme, toggleTheme, logout, liveConnected, toast } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -161,34 +159,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <span className="text-muted">{agent.online ? "متصل" : agent.last_seen ? "منقطع" : "بانتظار التثبيت"}</span>
           </Link>
         )}
-        {mode === "live" && (
-          <span className="hidden items-center gap-1.5 text-xs text-muted md:flex" title="البث المباشر للتحديثات">
-            <Activity className={cn("size-3.5", liveConnected ? "text-ok" : "text-muted")} />
-            {liveConnected ? "تحديث مباشر" : "إعادة الاتصال…"}
-          </span>
-        )}
+        <span className="hidden items-center gap-1.5 text-xs text-muted md:flex" title="البث المباشر للتحديثات">
+          <Activity className={cn("size-3.5", liveConnected ? "text-ok" : "text-muted")} />
+          {liveConnected ? "تحديث مباشر" : "إعادة الاتصال…"}
+        </span>
 
         <div className="ms-auto flex items-center gap-2">
-          {DEMO_ONLY ? (
-            <span className="flex items-center gap-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-1.5 text-[13px] font-semibold">
-              <FlaskConical className="size-4 text-warn" /> نسخة تجريبية
-            </span>
-          ) : (
-          <div className={cn("flex items-center gap-2.5 rounded-md border px-3 py-1.5",
-            mode === "demo" ? "border-warn/40 bg-warn/10" : "border-line bg-panel")}>
-            <FlaskConical className={cn("size-4", mode === "demo" ? "text-warn" : "text-muted")} />
-            <span className="hidden text-[13px] font-semibold sm:inline">وضع التجربة المنزلية</span>
-            <Switch
-              label="وضع التجربة المنزلية"
-              checked={mode === "demo"}
-              onChange={(on) => {
-                setMode(on ? "demo" : "live");
-                toast(on ? "تم تفعيل وضع التجربة: بيانات وشبكة محاكاة بالكامل داخل المتصفح" : "تم التبديل إلى الخادم الحقيقي", "info");
-                if (!on) router.replace("/login");
-              }}
-            />
-          </div>
-          )}
           <button onClick={toggleTheme} className="grid size-9 place-items-center rounded-md border border-line bg-panel text-muted hover:text-ink"
             aria-label={theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"} title={theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}>
             {theme === "dark" ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}

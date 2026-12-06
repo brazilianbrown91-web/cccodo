@@ -8,7 +8,6 @@ Wake-on-LAN). Customers don't need to open any ports.
 - **Dashboard**: Next.js + Tailwind + Lucide, full Arabic RTL (Cairo), dark and light modes.
 - **Backend**: FastAPI + SQLAlchemy (SQLite for development, PostgreSQL for production). Uses JWT auth, a command queue and WebSockets.
 - **Agent**: a single `agent.py` with `config.json`. It uses arp-scan / scapy / ping to scan, and paramiko / wakeonlan / snmpset / HTTP to control devices.
-- **Demo / Home Test Mode**: the whole product runs in the browser with a simulated network, with no server needed.
 
 Architecture, folder structure and database schema: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
@@ -30,85 +29,39 @@ Architecture, folder structure and database schema: **[docs/ARCHITECTURE.md](doc
 
 ---
 
-## 1. Run it at home right now
+## 1. Run it on your Windows laptop
 
-### Option A: Demo mode only (fastest, no backend)
+1. Install **Python 3.11+** from https://www.python.org/downloads/ and tick **Add python.exe to PATH**.
+2. Install **Node.js LTS** from https://nodejs.org/
+3. Download this repository (**Code → Download ZIP**), extract it, and open the folder.
+4. Double-click **`setup.bat`** once. It installs everything (a few minutes).
+5. Double-click **`start.bat`**. Two windows open (server and dashboard), then the browser
+   opens http://localhost:3000
+6. Click **سجّل شركتك الآن** (register your company). Copy the **API key** shown once after registering.
+7. Double-click **`start-agent.bat`**, paste the key and press Enter. It is saved to
+   `agent/config.json`. From now on `start.bat` also starts the agent.
+8. Within a minute the devices on your network appear under **الاكتشاف التلقائي** (auto-discovery).
+   Register the ones you want, or add devices by hand from **الأجهزة** (devices).
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+There is no demo data: the database starts empty, and you register every device yourself.
+The data is stored in `backend/netpulse.db`. Delete that file to start over.
 
-Open http://localhost:3000 and click **كشركة عميلة** (as a customer company) or **كمالك المنصة**
-(as the platform owner). Everything is simulated in the browser: devices go up and down, new devices
-appear on the network, and commands run with realistic delays and side effects. You can switch modes
-any time with the **وضع التجربة المنزلية** (home test mode) switch in the top bar. To reset the demo
-data, clear the site's localStorage.
+The platform owner (super admin) account comes from `backend/.env`:
+`owner@netpulse.local` / `ChangeMe123!`. Change it there before you run anything for real.
 
-### Live public demo (GitHub Pages)
+On Windows the agent finds devices with a ping sweep and the `arp -a` table. That needs no admin
+rights. Devices that block ping still show up if they are in the ARP table.
 
-Every push to `main` publishes a demo-only build of the dashboard to
-**https://brazilianbrown91-web.github.io/cccodo/** (`.github/workflows/pages.yml`).
-It needs one setting, done once: **Settings → Pages → Source: GitHub Actions**. The demo runs
-entirely in the visitor's browser. GitHub Pages can't run the backend, so real customers
-need the hosted setup in section 3.
-
-### Option B: Full stack locally (real backend + simulated agent)
-
-**Terminal 1: backend**
+### Linux / macOS / Raspberry Pi
 
 ```bash
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-python seed.py            # creates the demo company and prints its API key
-uvicorn app.main:app --reload --port 8000
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && cp .env.example .env
+.venv/bin/uvicorn app.main:app --port 8000          # terminal 1
+cd frontend && npm install && npm run dev            # terminal 2
+cd agent && pip install -r requirements.txt && sudo python3 agent.py   # terminal 3, asks for the API key
 ```
 
-`seed.py` prints:
-
-```
-login:    demo@netpulse.local / Demo1234!
-API key:  np_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
-
-The super admin is created from `.env`: `owner@netpulse.local` / `ChangeMe123!`.
-API docs are at http://localhost:8000/docs.
-
-**Terminal 2: agent in simulation mode**
-
-```bash
-cd agent
-pip install -r requirements.txt     # websockets is enough for simulation
-cp config.example.json config.json  # paste the API key from seed.py into "api_key"
-python agent.py --simulate
-```
-
-**Terminal 3: dashboard against the real backend**
-
-```bash
-cd frontend
-echo "NEXT_PUBLIC_API_URL=http://localhost:8000" > .env.local
-npm install && npm run dev
-```
-
-Turn **off** the demo switch and log in as `demo@netpulse.local`. Open a device, click
-**إعادة تشغيل** (reboot), and watch the agent receive it over the WebSocket and report back.
-
-### Option C: Scan your real home network
-
-Put the agent on a Raspberry Pi, Orange Pi or your PC on the same Wi-Fi/LAN:
-
-```bash
-sudo apt install -y arp-scan snmp      # optional, but faster and more accurate
-python agent.py --scan-once            # prints what it sees, no server needed
-sudo python agent.py                   # real mode; root is needed for ARP scanning
-```
-
-Without root and without arp-scan, the agent falls back to a ping sweep and reads the OS
-neighbour table. That works on Windows and macOS too.
+`python agent.py --scan-once` prints what the agent sees, without a server.
 
 ### Tests
 
