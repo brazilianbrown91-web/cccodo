@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from contextlib import asynccontextmanager
 
@@ -45,13 +46,12 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="NetPulse API", version="1.0.0", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_cors = {"allow_origins": settings.cors_origins, "allow_credentials": True, "allow_methods": ["*"], "allow_headers": ["*"]}
+# The hosted dashboard (e.g. GitHub Pages) calls this server on localhost: browsers then send a
+# Private Network Access preflight that must be answered explicitly.
+if "allow_private_network" in inspect.signature(CORSMiddleware.__init__).parameters:
+    _cors["allow_private_network"] = True
+app.add_middleware(CORSMiddleware, **_cors)
 
 for r in (auth, devices, branches, users, alerts, audit, tenant, admin, agent, ws):
     app.include_router(r.router)
