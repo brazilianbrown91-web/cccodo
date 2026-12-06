@@ -31,20 +31,27 @@ Architecture, folder structure and database schema: **[docs/ARCHITECTURE.md](doc
 
 ## 1. Run it on your Windows laptop
 
+The dashboard is published on GitHub Pages: **https://brazilianbrown91-web.github.io/cccodo/**.
+The server and the agent run on your laptop, and the dashboard talks to them at `http://localhost:8000`.
+GitHub hosts only the web pages. Your data stays on your laptop.
+
 1. Install **Python 3.11+** from https://www.python.org/downloads/ and tick **Add python.exe to PATH**.
-2. Install **Node.js LTS** from https://nodejs.org/
-3. Download this repository (**Code → Download ZIP**), extract it, and open the folder.
-4. Double-click **`setup.bat`** once. It installs everything (a few minutes).
-5. Double-click **`start.bat`**. Two windows open (server and dashboard), then the browser
-   opens http://localhost:3000
-6. Click **سجّل شركتك الآن** (register your company). Copy the **API key** shown once after registering.
-7. Double-click **`start-agent.bat`**, paste the key and press Enter. It is saved to
+2. Download this repository (**Code → Download ZIP**), extract it, and open the folder.
+3. Double-click **`setup.bat`** once. It installs the server and the agent.
+4. Double-click **`start.bat`**. The server window opens (keep it open), then the dashboard opens in the browser.
+   If the browser asks to allow access to devices on your local network, click **Allow**.
+5. Click **سجّل شركتك الآن** (register your company). Copy the **API key** shown once after registering.
+6. Double-click **`start-agent.bat`**, paste the key and press Enter. It is saved to
    `agent/config.json`. From now on `start.bat` also starts the agent.
-8. Within a minute the devices on your network appear under **الاكتشاف التلقائي** (auto-discovery).
+7. Within a minute the devices on your network appear under **الاكتشاف التلقائي** (auto-discovery).
    Register the ones you want, or add devices by hand from **الأجهزة** (devices).
 
 There is no demo data: the database starts empty, and you register every device yourself.
 The data is stored in `backend/netpulse.db`. Delete that file to start over.
+
+The dashboard works only on the laptop that runs the server, because it connects to `localhost`.
+To run the dashboard locally instead (http://localhost:3000), install Node.js LTS and double-click
+`start-dashboard-local.bat`.
 
 The platform owner (super admin) account comes from `backend/.env`:
 `owner@netpulse.local` / `ChangeMe123!`. Change it there before you run anything for real.
