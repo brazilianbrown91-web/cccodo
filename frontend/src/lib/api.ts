@@ -125,7 +125,7 @@ export class HttpApi implements Api {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new ApiError(0, "تعذر الاتصال بالخادم. تأكد أن نافذة الخادم (Backend) شغالة على " + API_URL);
+      throw new ApiError(0, "تعذر الاتصال بالخادم على " + API_URL + ". شغّل الخادم على جهازك، أو اختر «في هذا المتصفح» من صفحة الدخول لتعمل بدون خادم.");
     }
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
