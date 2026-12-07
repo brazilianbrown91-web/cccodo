@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, Copy, KeyRound, Search } from "lucide-react";
+import { Building2, Check, Copy, KeyRound, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Field, Input, Loading, Modal, Mono, PageHeader, Panel, Select, Td, Th } from "@/components/ui";
 import { cn, dateTime, timeAgo } from "@/lib/format";
@@ -13,7 +13,7 @@ function uptime(sec: number) {
   return d ? `${d} يوم ${h} ساعة` : h ? `${h} ساعة ${m} دقيقة` : `${m} دقيقة`;
 }
 
-function TenantModal({ tenant, onClose, onSaved }: { tenant: AdminTenant | null; onClose(): void; onSaved(t: AdminTenant): void }) {
+function TenantModal({ tenant, onClose, onSaved, onDeleted }: { tenant: AdminTenant | null; onClose(): void; onSaved(t: AdminTenant): void; onDeleted(id: number): void }) {
   const { api, fail, toast } = useApp();
   const [plan, setPlan] = useState<Plan>("basic");
   const [status, setStatus] = useState<Tenant["status"]>("active");
@@ -22,12 +22,15 @@ function TenantModal({ tenant, onClose, onSaved }: { tenant: AdminTenant | null;
   const [key, setKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [lastId, setLastId] = useState<number | null>(null);
+  const [confirmName, setConfirmName] = useState("");
+  const [deleting, setDeleting] = useState(false);
   if (tenant && tenant.id !== lastId) {
     setLastId(tenant.id);
     setPlan(tenant.plan);
     setStatus(tenant.status);
     setOverride(tenant.device_limit_override?.toString() ?? "");
     setKey(null);
+    setConfirmName("");
   }
   if (!tenant && lastId !== null) setLastId(null);
 
@@ -41,6 +44,15 @@ function TenantModal({ tenant, onClose, onSaved }: { tenant: AdminTenant | null;
       onSaved(t);
       onClose();
     } catch (e) { fail(e); } finally { setBusy(false); }
+  }
+  async function remove() {
+    setDeleting(true);
+    try {
+      await api.adminDeleteTenant(tenant!.id);
+      toast(`حُذفت شركة «${tenant!.name}» وكل بياناتها`, "warn");
+      onDeleted(tenant!.id);
+      onClose();
+    } catch (e) { fail(e); } finally { setDeleting(false); }
   }
   async function resetKey() {
     try { setKey((await api.adminResetKey(tenant!.id)).api_key); } catch (e) { fail(e); }
@@ -80,6 +92,14 @@ function TenantModal({ tenant, onClose, onSaved }: { tenant: AdminTenant | null;
             ) : (
               <Button size="sm" variant="ghost" className="mt-2" onClick={resetKey}>إصدار مفتاح جديد للعميل</Button>
             )}
+          </div>
+          <div className="rounded-md border border-bad/40 p-3">
+            <p className="flex items-center gap-2 text-sm font-semibold text-bad"><Trash2 className="size-4" /> حذف الشركة نهائياً</p>
+            <p className="mt-1 text-xs leading-5 text-muted">يحذف الشركة ومستخدميها وأجهزتها وسجلاتها. لا يمكن التراجع. للتأكيد اكتب اسم الشركة: <b className="text-ink">{tenant.name}</b></p>
+            <div className="mt-2 flex gap-2">
+              <Input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={tenant.name} aria-label="اسم الشركة للتأكيد" />
+              <Button variant="danger" loading={deleting} disabled={confirmName.trim() !== tenant.name.trim()} onClick={remove}>حذف</Button>
+            </div>
           </div>
         </div>
       )}
@@ -142,7 +162,7 @@ export default function AdminPage() {
                 {rows.map((t) => {
                   const pct = t.usage.limit ? (t.usage.used / t.usage.limit) * 100 : 0;
                   return (
-                    <tr key={t.id}>
+                    <tr key={t.id} onClick={() => setEditing(t)} className="cursor-pointer hover:bg-sunken/60" title="اضغط للإدارة أو الحذف">
                       <Td>
                         <div className="flex items-center gap-3">
                           <Building2 className="size-5 shrink-0 text-muted" />
@@ -165,7 +185,7 @@ export default function AdminPage() {
                       </Td>
                       <Td><Badge tone={t.status === "active" ? "ok" : t.status === "trial" ? "accent" : "bad"}>{TENANT_STATUS_LABEL[t.status]}</Badge></Td>
                       <Td className="whitespace-nowrap text-muted" ><span title={dateTime(t.created_at)}>{timeAgo(t.created_at)}</span></Td>
-                      <Td><Button size="sm" onClick={() => setEditing(t)}>إدارة</Button></Td>
+                      <Td><Button size="sm" onClick={(e) => { e.stopPropagation(); setEditing(t); }}>إدارة / حذف</Button></Td>
                     </tr>
                   );
                 })}
@@ -203,7 +223,8 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <TenantModal tenant={editing} onClose={() => setEditing(null)} onSaved={(t) => tenants.setData((l) => l?.map((x) => (x.id === t.id ? t : x)) ?? l)} />
+      <TenantModal tenant={editing} onClose={() => setEditing(null)} onSaved={(t) => tenants.setData((l) => l?.map((x) => (x.id === t.id ? t : x)) ?? l)}
+        onDeleted={(id) => { tenants.setData((l) => l?.filter((x) => x.id !== id) ?? l); stats.reload(); }} />
     </>
   );
 }

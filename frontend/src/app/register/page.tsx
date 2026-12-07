@@ -9,6 +9,7 @@ import { StorageChoice } from "@/components/StorageChoice";
 import { Button, Field, Input, Modal } from "@/components/ui";
 import { cn } from "@/lib/format";
 import { PLAN_INFO } from "@/lib/labels";
+import { browserToken } from "@/components/BulkAdd";
 import { BrowserApi } from "@/lib/local";
 import { useApp } from "@/lib/store";
 import type { Plan, Session } from "@/lib/types";
@@ -20,7 +21,7 @@ export default function RegisterPage() {
   const { storage } = useApp();
   useEffect(() => {
     if (storage !== "server") return;
-    const local = BrowserApi.load();
+    const local = BrowserApi.load({ token: browserToken() });
     const owner = local.users.find((u) => u.role === "owner");
     if (local.tenant && owner) setForm((f) => ({ ...f, company_name: local.tenant!.name, full_name: owner.full_name, email: owner.email, plan: local.tenant!.plan }));
   }, [storage]);

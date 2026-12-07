@@ -14,7 +14,9 @@ import type {
   Command, Device, DeviceInput, LiveEvent, Plan, Role, Session, Summary, Tenant, User,
 } from "./types";
 
-const KEY = "netpulse-browser-v1";
+const LEGACY_KEY = "netpulse-browser-v1";
+const INDEX_KEY = "netpulse-browser-index";
+const KEY = (tid: number) => `netpulse-browser-v1:${tid}`;
 const ADMIN_EMAIL = "owner@netpulse.local";
 const ADMIN_PASSWORD = "ChangeMe123!";
 const NEEDS_SERVER = "هذه الميزة تحتاج الخادم والوكيل المحلي. أنت الآن في وضع الحفظ داخل المتصفح: يمكنك تسجيل الأجهزة وتنظيمها فقط.";
@@ -75,48 +77,118 @@ interface State {
 
 const empty = (): State => ({ version: 1, seq: 0, tenant: null, users: [], branches: [], devices: [], commands: [], alerts: [], channels: [], audit: [] });
 
+/** Every company registered in this browser: each one's data lives under its own key. */
+interface Index { seq: number; tenants: number[] }
+
+function readIndex(): Index {
+  if (typeof window === "undefined") return { seq: 0, tenants: [] };
+  try {
+    const raw = localStorage.getItem(INDEX_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    /* rebuild below */
+  }
+  // Migrate the single-company format used before multi-company support.
+  const legacy = localStorage.getItem(LEGACY_KEY);
+  const idx: Index = { seq: 0, tenants: [] };
+  if (legacy) {
+    try {
+      const st = { ...empty(), ...JSON.parse(legacy) } as State;
+      if (st.tenant) {
+        st.tenant.id = 1;
+        localStorage.setItem(KEY(1), JSON.stringify(st));
+        idx.seq = 1;
+        idx.tenants = [1];
+      }
+    } catch {
+      /* unreadable legacy data is dropped */
+    }
+    localStorage.removeItem(LEGACY_KEY);
+  }
+  localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
+  return idx;
+}
+
+function writeIndex(idx: Index) {
+  localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
+}
+
+function loadTenant(tid: number): State {
+  if (typeof window === "undefined" || !tid) return empty();
+  readIndex(); // runs the one-time migration of older data first
+  try {
+    const raw = localStorage.getItem(KEY(tid));
+    if (raw) return { ...empty(), ...JSON.parse(raw) };
+  } catch {
+    /* unreadable: start empty */
+  }
+  return empty();
+}
+
+function allTenants(): State[] {
+  return readIndex().tenants.map(loadTenant).filter((st) => st.tenant);
+}
+
 export class BrowserApi implements Api {
   readonly storage = "browser" as const;
   private s: State;
   private handlers = new Set<(e: LiveEvent) => void>();
   private role: "tenant" | "admin" = "tenant";
   private userId = 0;
+  private tid = 0;
 
+  /** Token format: browser:tenant:<companyId>:<userId> or browser:admin:0. */
   constructor(token?: string | null) {
-    this.s = BrowserApi.load();
     if (token) {
-      const [, role, uid] = token.split(":");
+      const [, role, a, b] = token.split(":");
       this.role = role === "admin" ? "admin" : "tenant";
-      this.userId = Number(uid) || 0;
-    }
-  }
-
-  static load(): State {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(KEY);
-        if (raw) return { ...empty(), ...JSON.parse(raw) };
-      } catch {
-        /* unreadable: start empty */
+      if (this.role === "tenant") {
+        this.tid = b === undefined ? 1 : Number(a) || 0; // older tokens had no company id
+        this.userId = Number(b === undefined ? a : b) || 0;
       }
     }
-    return empty();
+    this.s = loadTenant(this.tid);
   }
 
-  /** Full backup of this browser's data as a JSON string. */
+  /** Data of the company a browser session belongs to (or of the company whose user has this email). */
+  static load(opts: { token?: string | null; email?: string } = {}): State {
+    if (opts.email) {
+      const e = opts.email.toLowerCase();
+      const hit = allTenants().find((st) => st.users.some((u) => u.email === e));
+      if (hit) return hit;
+    }
+    return new BrowserApi(opts.token).s;
+  }
+
+  /** Full backup of every company in this browser, as a JSON string. */
   static exportData(): string {
-    return JSON.stringify(BrowserApi.load(), null, 2);
+    const idx = readIndex();
+    return JSON.stringify({ version: 2, index: idx, tenants: Object.fromEntries(idx.tenants.map((t) => [t, loadTenant(t)])) }, null, 2);
   }
 
-  /** Restore a backup made with exportData(). */
+  /** Restore a backup made with exportData() (also accepts the older single-company format). */
   static importData(json: string) {
     const data = JSON.parse(json);
-    if (!data || data.version !== 1 || !Array.isArray(data.devices)) throw new Error("ملف النسخة الاحتياطية غير صالح");
-    localStorage.setItem(KEY, JSON.stringify({ ...empty(), ...data }));
+    if (data?.version === 2 && data.index && data.tenants) {
+      for (const t of readIndex().tenants) localStorage.removeItem(KEY(t));
+      for (const [t, st] of Object.entries(data.tenants)) localStorage.setItem(KEY(Number(t)), JSON.stringify(st));
+      writeIndex(data.index);
+      return;
+    }
+    if (data?.version === 1 && Array.isArray(data.devices) && data.tenant) {
+      const idx = readIndex();
+      const tid = ++idx.seq;
+      data.tenant.id = tid;
+      localStorage.setItem(KEY(tid), JSON.stringify({ ...empty(), ...data }));
+      idx.tenants.push(tid);
+      writeIndex(idx);
+      return;
+    }
+    throw new Error("ملف النسخة الاحتياطية غير صالح");
   }
 
   private save() {
-    if (typeof window !== "undefined") localStorage.setItem(KEY, JSON.stringify(this.s));
+    if (typeof window !== "undefined" && this.tid) localStorage.setItem(KEY(this.tid), JSON.stringify(this.s));
   }
 
   private id() {
@@ -205,29 +277,41 @@ export class BrowserApi implements Api {
       this.userId = 0;
       return { token: "browser:admin:0", user: this.current, tenant: null };
     }
-    const u = this.s.users.find((x) => x.email === e);
-    if (!u || u.password !== (await hash(password))) {
-      throw new ApiError(401, this.s.tenant ? "البريد الإلكتروني أو كلمة المرور غير صحيحة"
+    const companies = allTenants();
+    const st = companies.find((x) => x.users.some((u) => u.email === e));
+    const u = st?.users.find((x) => x.email === e);
+    if (!st || !u || u.password !== (await hash(password))) {
+      throw new ApiError(401, companies.length ? "البريد الإلكتروني أو كلمة المرور غير صحيحة"
         : "لا يوجد حساب في هذا المتصفح بعد. اضغط «سجّل شركتك الآن» لإنشاء حسابك.");
     }
+    if (st.tenant!.status === "suspended") throw new ApiError(402, "اشتراك شركتك موقوف. تواصل مع مالك المنصة.");
+    this.s = st;
+    this.tid = st.tenant!.id;
     if (!u.is_active) throw new ApiError(403, "هذا الحساب معطّل");
     this.role = "tenant";
     this.userId = u.id;
     u.last_login = now();
     this.log("auth", "login", u.email, "info", u.full_name);
     this.save();
-    return { token: `browser:tenant:${u.id}`, user: this.current, tenant: this.s.tenant };
+    return { token: `browser:tenant:${this.tid}:${u.id}`, user: this.current, tenant: this.s.tenant };
   }
 
   async register(input: RegisterInput) {
     await wait(200);
-    if (this.s.tenant) throw new ApiError(409, `يوجد حساب شركة «${this.s.tenant.name}» في هذا المتصفح. سجّل الدخول به.`);
+    const email = input.email.trim().toLowerCase();
+    if (email === ADMIN_EMAIL || allTenants().some((st) => st.users.some((u) => u.email === email)))
+      throw new ApiError(409, "البريد الإلكتروني مسجل مسبقاً. سجّل الدخول به أو استخدم بريداً آخر.");
+    const idx = readIndex();
+    this.tid = ++idx.seq;
+    idx.tenants.push(this.tid);
+    writeIndex(idx);
+    this.s = empty();
     const created = now();
     this.s.tenant = {
-      id: 1, name: input.company_name, slug: "browser", plan: input.plan, status: "active", device_limit_override: null,
+      id: this.tid, name: input.company_name, slug: "browser", plan: input.plan, status: "active", device_limit_override: null,
       api_key_prefix: "", agent_last_seen: null, agent_version: null, agent_hostname: null, agent_ip: null, created_at: created,
     };
-    const u = { id: this.id(), tenant_id: 1, email: input.email.trim().toLowerCase(), full_name: input.full_name, role: "owner" as Role,
+    const u = { id: this.id(), tenant_id: this.tid, email, full_name: input.full_name, role: "owner" as Role,
       is_active: true, last_login: created, created_at: created, password: await hash(input.password) };
     this.s.users.push(u);
     this.s.branches.push({ id: this.id(), name: "الفرع الرئيسي", address: null, created_at: created });
@@ -235,7 +319,7 @@ export class BrowserApi implements Api {
     this.userId = u.id;
     this.log("auth", "tenant_registered", input.company_name, "info", input.full_name);
     this.save();
-    return { token: `browser:tenant:${u.id}`, user: this.current, tenant: this.s.tenant };
+    return { token: `browser:tenant:${this.tid}:${u.id}`, user: this.current, tenant: this.s.tenant };
   }
 
   async me() {
@@ -506,8 +590,9 @@ export class BrowserApi implements Api {
   async createUser(input: { full_name: string; email: string; password: string; role: Role }) {
     await wait();
     this.guard("admin");
-    if (this.s.users.some((u) => u.email === input.email.toLowerCase())) throw new ApiError(409, "البريد الإلكتروني مسجل مسبقاً");
-    const u = { id: this.id(), tenant_id: 1, email: input.email.toLowerCase(), full_name: input.full_name, role: input.role,
+    const email = input.email.trim().toLowerCase();
+    if (email === ADMIN_EMAIL || allTenants().some((st) => st.users.some((x) => x.email === email))) throw new ApiError(409, "البريد الإلكتروني مسجل مسبقاً");
+    const u = { id: this.id(), tenant_id: this.tid, email: input.email.toLowerCase(), full_name: input.full_name, role: input.role,
       is_active: true, last_login: null, created_at: now(), password: await hash(input.password) };
     this.s.users.push(u);
     this.log("user", "user_created", u.email, "info", this.current.full_name);
@@ -555,47 +640,67 @@ export class BrowserApi implements Api {
     throw new ApiError(400, NEEDS_SERVER);
   }
 
-  // ------------------------------------------------------------------ super admin (this browser's company only)
-  private tenantRow(): AdminTenant | null {
-    const t = this.s.tenant;
-    if (!t) return null;
-    const owner = this.s.users.find((u) => u.role === "owner") || this.s.users[0];
-    const reg = this.s.devices.filter((d) => d.is_registered);
-    return { ...t, usage: this.usage(), agent: this.agent(), owner_email: owner?.email || "", owner_name: owner?.full_name || "",
-      users: this.s.users.length, offline: reg.filter((d) => d.status === "offline").length,
+  // ------------------------------------------------------------------ super admin (every company in this browser)
+  private static row(st: State): AdminTenant {
+    const t = st.tenant!;
+    const owner = st.users.find((u) => u.role === "owner") || st.users[0];
+    const reg = st.devices.filter((d) => d.is_registered);
+    const limit = t.device_limit_override ?? PLAN_INFO[t.plan].limit;
+    return { ...t, usage: { plan: t.plan, used: reg.length, limit },
+      agent: { online: false, websocket: false, last_seen: null, hostname: null, version: null, ip: null },
+      owner_email: owner?.email || "", owner_name: owner?.full_name || "",
+      users: st.users.length, offline: reg.filter((d) => d.status === "offline").length,
       mrr: t.status === "active" ? PLAN_INFO[t.plan].price : 0 };
+  }
+
+  private adminOnly() {
+    if (this.role !== "admin") throw new ApiError(403, "هذه الصفحة لمالك المنصة فقط");
   }
 
   async adminStats(): Promise<AdminStats> {
     await wait();
-    const all = [this.tenantRow()].filter(Boolean) as AdminTenant[];
+    this.adminOnly();
+    const companies = allTenants();
+    const all = companies.map(BrowserApi.row);
     const by_plan: Record<string, number> = { basic: 0, pro: 0, enterprise: 0 };
     const by_status: Record<string, number> = { trial: 0, active: 0, suspended: 0 };
     all.forEach((t) => { by_plan[t.plan]++; by_status[t.status]++; });
-    const devices = all.reduce((s, t) => s + t.usage.used, 0);
+    const devices = all.reduce((n, t) => n + t.usage.used, 0);
     return {
-      tenants: all.length, tenants_by_plan: by_plan, tenants_by_status: by_status, mrr: all.reduce((s, t) => s + t.mrr, 0),
-      devices, devices_online: this.s.devices.filter((d) => d.is_registered && d.status === "online").length, agents_online: 0,
-      agents_ws: 0, dashboards_ws: 0, commands_24h: 0, commands_failed_24h: 0,
-      active_alerts: this.s.alerts.filter((a) => !a.resolved_at).length, users: this.s.users.length,
+      tenants: all.length, tenants_by_plan: by_plan, tenants_by_status: by_status, mrr: all.reduce((n, t) => n + t.mrr, 0),
+      devices, devices_online: 0, agents_online: 0, agents_ws: 0, dashboards_ws: 0, commands_24h: 0, commands_failed_24h: 0,
+      active_alerts: companies.reduce((n, st) => n + st.alerts.filter((a) => !a.resolved_at).length, 0),
+      users: all.reduce((n, t) => n + t.users, 0),
       health: { status: "ok", db: "browser (localStorage)", db_latency_ms: 0, uptime_seconds: Math.floor(performance.now() / 1000), monitor_enabled: false },
     };
   }
 
   async adminTenants() {
     await wait();
-    return [this.tenantRow()].filter(Boolean) as AdminTenant[];
+    this.adminOnly();
+    return allTenants().map(BrowserApi.row).sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
-  async adminUpdateTenant(_id: number, input: { plan?: Plan; status?: Tenant["status"]; device_limit_override?: number | null; clear_override?: boolean }) {
+  async adminUpdateTenant(id: number, input: { plan?: Plan; status?: Tenant["status"]; device_limit_override?: number | null; clear_override?: boolean }) {
     await wait();
-    const t = this.t;
+    this.adminOnly();
+    const st = loadTenant(id);
+    if (!st.tenant) throw new ApiError(404, "الشركة غير موجودة");
     const { clear_override, ...rest } = input;
-    Object.assign(t, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
-    if (clear_override) t.device_limit_override = null;
-    this.log("admin", "subscription_updated", t.name, "warning", "مالك المنصة");
-    this.save();
-    return this.tenantRow()!;
+    Object.assign(st.tenant, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
+    if (clear_override) st.tenant.device_limit_override = null;
+    localStorage.setItem(KEY(id), JSON.stringify(st));
+    return BrowserApi.row(st);
+  }
+
+  async adminDeleteTenant(id: number) {
+    await wait();
+    this.adminOnly();
+    const idx = readIndex();
+    if (!idx.tenants.includes(id)) throw new ApiError(404, "الشركة غير موجودة");
+    idx.tenants = idx.tenants.filter((t) => t !== id);
+    writeIndex(idx);
+    localStorage.removeItem(KEY(id));
   }
 
   async adminResetKey(_id: number): Promise<{ api_key: string; prefix: string }> {
