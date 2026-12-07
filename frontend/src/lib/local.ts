@@ -368,7 +368,10 @@ export class BrowserApi implements Api {
     this.guard("admin");
     const mac = normalizeMac(input.mac);
     if (input.ip && !/^(\d{1,3}\.){3}\d{1,3}$/.test(input.ip.trim())) throw new ApiError(400, "عنوان IP غير صالح");
-    if (this.s.devices.some((d) => d.mac === mac)) throw new ApiError(409, `الجهاز ${mac} مسجل مسبقاً`);
+    const existing = this.s.devices.find((d) => d.mac === mac);
+    if (existing?.is_registered) throw new ApiError(409, `الجهاز ${mac} مسجل مسبقاً باسم «${this.label(existing)}»`);
+    // A device that was unregistered earlier is hidden, not gone: drop it and add it again.
+    if (existing) this.s.devices = this.s.devices.filter((d) => d.id !== existing.id);
     this.capacity();
     const vendor = vendorOf(mac);
     const d: Device = {
@@ -423,16 +426,10 @@ export class BrowserApi implements Api {
   }
 
   async unregisterDevice(id: number) {
-    await wait();
-    this.guard("admin");
+    // Browser mode has no list of discovered devices to return it to, so unregistering removes it.
     const d = this.dev(id);
-    d.is_registered = false;
-    this.resolve("device_offline", d);
-    this.resolve("high_latency", d);
-    this.log("device", "device_unregistered", this.label(d), "warning", this.current.full_name);
-    this.emit({ event: "devices", data: [d] });
-    this.save();
-    return d;
+    await this.deleteDevice(id);
+    return { ...d, is_registered: false };
   }
 
   async deleteDevice(id: number) {
