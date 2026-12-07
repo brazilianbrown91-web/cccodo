@@ -80,6 +80,7 @@ export interface Api {
   adminTenants(): Promise<AdminTenant[]>;
   adminUpdateTenant(id: number, input: { plan?: Plan; status?: Tenant["status"]; device_limit_override?: number | null; clear_override?: boolean }): Promise<AdminTenant>;
   adminResetKey(id: number): Promise<{ api_key: string; prefix: string }>;
+  adminDeleteTenant(id: number): Promise<void>;
 
   /** Live events over the dashboard WebSocket. Returns an unsubscribe function. */
   subscribe(handler: (e: LiveEvent) => void): () => void;
@@ -200,6 +201,7 @@ export class HttpApi implements Api {
   adminStats = () => this.req<AdminStats>("GET", "/api/admin/stats");
   adminTenants = () => this.req<AdminTenant[]>("GET", "/api/admin/tenants");
   adminUpdateTenant = (id: number, input: object) => this.req<AdminTenant>("PATCH", `/api/admin/tenants/${id}`, input);
+  adminDeleteTenant = (id: number) => this.req<void>("DELETE", `/api/admin/tenants/${id}`);
   adminResetKey = (id: number) => this.req<{ api_key: string; prefix: string }>("POST", `/api/admin/tenants/${id}/api-key`);
 
   // ---- realtime ----

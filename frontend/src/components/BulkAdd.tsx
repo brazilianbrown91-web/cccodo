@@ -107,6 +107,11 @@ export function BulkAddModal({ open, onClose, onDone }: { open: boolean; onClose
 
 const IMPORTED_KEY = "netpulse-browser-imported";
 
+/** The browser-mode session token, if the user was logged in there before. */
+export function browserToken(): string | null {
+  try { return JSON.parse(localStorage.getItem("netpulse-session-browser") || "null")?.token ?? null; } catch { return null; }
+}
+
 /** In server mode: copy devices saved earlier in browser mode to the server, automatically and once. */
 export function ImportFromBrowser({ onDone }: { onDone?(): void }) {
   const { api, storage, session, toast, fail } = useApp();
@@ -115,8 +120,9 @@ export function ImportFromBrowser({ onDone }: { onDone?(): void }) {
 
   useEffect(() => {
     if (storage !== "server" || !session?.tenant || session.user.role === "viewer" || started.current) return;
-    if (localStorage.getItem(IMPORTED_KEY)) return;
-    const local = BrowserApi.load();
+    const doneKey = `${IMPORTED_KEY}:${session.user.email}`;
+    if (localStorage.getItem(doneKey) || localStorage.getItem(IMPORTED_KEY)) return;
+    const local = BrowserApi.load({ email: session.user.email, token: browserToken() });
     const devices = local.devices.filter((x) => x.is_registered);
     if (!devices.length) return;
     started.current = true;
@@ -142,7 +148,7 @@ export function ImportFromBrowser({ onDone }: { onDone?(): void }) {
             else throw e;
           }
         }
-        localStorage.setItem(IMPORTED_KEY, new Date().toISOString());
+        localStorage.setItem(doneKey, new Date().toISOString());
         toast(`تم نقل ${ok} جهاز من المتصفح إلى الخادم${skipped ? ` (${skipped} موجودة مسبقاً)` : ""}`);
         onDone?.();
       } catch (e) {
