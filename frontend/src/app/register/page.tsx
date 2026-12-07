@@ -3,12 +3,13 @@
 import { Check, Copy, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/Shell";
 import { StorageChoice } from "@/components/StorageChoice";
 import { Button, Field, Input, Modal } from "@/components/ui";
 import { cn } from "@/lib/format";
 import { PLAN_INFO } from "@/lib/labels";
+import { BrowserApi } from "@/lib/local";
 import { useApp } from "@/lib/store";
 import type { Plan, Session } from "@/lib/types";
 
@@ -16,6 +17,13 @@ export default function RegisterPage() {
   const { api, setSession, fail } = useApp();
   const router = useRouter();
   const [form, setForm] = useState({ company_name: "", full_name: "", email: "", password: "", plan: "pro" as Plan });
+  const { storage } = useApp();
+  useEffect(() => {
+    if (storage !== "server") return;
+    const local = BrowserApi.load();
+    const owner = local.users.find((u) => u.role === "owner");
+    if (local.tenant && owner) setForm((f) => ({ ...f, company_name: local.tenant!.name, full_name: owner.full_name, email: owner.email, plan: local.tenant!.plan }));
+  }, [storage]);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<{ session: Session; key: string } | null>(null);
   const [copied, setCopied] = useState(false);

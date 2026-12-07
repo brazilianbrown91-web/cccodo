@@ -1,7 +1,7 @@
 "use client";
 
 import { HardDriveUpload, ListPlus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { CATEGORY_LABEL } from "@/lib/labels";
 import { BrowserApi } from "@/lib/local";
@@ -107,59 +107,58 @@ export function BulkAddModal({ open, onClose, onDone }: { open: boolean; onClose
 
 const IMPORTED_KEY = "netpulse-browser-imported";
 
-/** In server mode: offer to copy devices saved earlier in browser mode to the server, once. */
-export function ImportFromBrowser({ onDone }: { onDone(): void }) {
-  const { api, storage, toast, fail } = useApp();
-  const [count, setCount] = useState(0);
-  const [busy, setBusy] = useState(false);
+/** In server mode: copy devices saved earlier in browser mode to the server, automatically and once. */
+export function ImportFromBrowser({ onDone }: { onDone?(): void }) {
+  const { api, storage, session, toast, fail } = useApp();
+  const [running, setRunning] = useState(0);
+  const started = useRef(false);
 
   useEffect(() => {
-    if (storage !== "server" || localStorage.getItem(IMPORTED_KEY)) return setCount(0);
-    setCount(BrowserApi.load().devices.filter((d) => d.is_registered).length);
-  }, [storage]);
-
-  if (!count) return null;
-
-  async function run() {
-    setBusy(true);
-    try {
-      const local = BrowserApi.load();
-      const server = await api.branches();
-      const branchMap = new Map<number, number>();
-      for (const b of local.branches) {
-        const found = server.find((s) => s.name === b.name) || (await api.createBranch(b.name, b.address || undefined));
-        branchMap.set(b.id, found.id);
-      }
-      let ok = 0, skipped = 0;
-      for (const d of local.devices.filter((x) => x.is_registered)) {
-        try {
-          await api.addDevice({
-            mac: d.mac, ip: d.ip || undefined, name: d.name || d.mac, category: d.category, icon: d.icon, location: d.location,
-            branch_id: d.branch_id ? branchMap.get(d.branch_id) ?? null : null, is_critical: d.is_critical, notes: d.notes,
-          });
-          ok++;
-        } catch (e) {
-          if (e instanceof ApiError && e.status === 409) skipped++;
-          else throw e;
+    if (storage !== "server" || !session?.tenant || session.user.role === "viewer" || started.current) return;
+    if (localStorage.getItem(IMPORTED_KEY)) return;
+    const local = BrowserApi.load();
+    const devices = local.devices.filter((x) => x.is_registered);
+    if (!devices.length) return;
+    started.current = true;
+    setRunning(devices.length);
+    (async () => {
+      try {
+        const server = await api.branches();
+        const branchMap = new Map<number, number>();
+        for (const b of local.branches) {
+          const found = server.find((x) => x.name === b.name) || (await api.createBranch(b.name, b.address || undefined));
+          branchMap.set(b.id, found.id);
         }
+        let ok = 0, skipped = 0;
+        for (const d of devices) {
+          try {
+            await api.addDevice({
+              mac: d.mac, ip: d.ip || undefined, name: d.name || d.mac, category: d.category, icon: d.icon, location: d.location,
+              branch_id: d.branch_id ? branchMap.get(d.branch_id) ?? null : null, is_critical: d.is_critical, notes: d.notes,
+            });
+            ok++;
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 409) skipped++;
+            else throw e;
+          }
+        }
+        localStorage.setItem(IMPORTED_KEY, new Date().toISOString());
+        toast(`تم نقل ${ok} جهاز من المتصفح إلى الخادم${skipped ? ` (${skipped} موجودة مسبقاً)` : ""}`);
+        onDone?.();
+      } catch (e) {
+        started.current = false;
+        fail(e);
+      } finally {
+        setRunning(0);
       }
-      localStorage.setItem(IMPORTED_KEY, new Date().toISOString());
-      setCount(0);
-      toast(`تم نقل ${ok} جهاز إلى الخادم${skipped ? ` (${skipped} موجودة مسبقاً)` : ""}`);
-      onDone();
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
-  }
+    })();
+  }, [api, storage, session, toast, fail, onDone]);
 
+  if (!running) return null;
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-panel border border-accent/40 bg-accent/10 px-4 py-3 text-sm">
-      <HardDriveUpload className="size-5 text-accent" />
-      <span className="flex-1">لديك <b>{count}</b> جهاز محفوظ في هذا المتصفح من قبل. انقلها إلى الخادم لتبدأ مراقبتها.</span>
-      <Button size="sm" onClick={() => { localStorage.setItem(IMPORTED_KEY, "dismissed"); setCount(0); }}>لاحقاً</Button>
-      <Button size="sm" variant="primary" loading={busy} onClick={run}>نقل الأجهزة</Button>
+    <div className="mb-4 flex items-center gap-3 rounded-panel border border-accent/40 bg-accent/10 px-4 py-3 text-sm">
+      <HardDriveUpload className="size-5 animate-pulse text-accent" />
+      <span>جارٍ نقل <b>{running}</b> جهاز من المتصفح إلى الخادم…</span>
     </div>
   );
 }

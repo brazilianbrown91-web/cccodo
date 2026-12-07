@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { cn, timeAgo } from "@/lib/format";
 import { ACTION_LABEL, ROLE_LABEL } from "@/lib/labels";
 import { useApp, useLive } from "@/lib/store";
+import { ImportFromBrowser } from "./BulkAdd";
 import type { AgentStatus } from "@/lib/types";
 
 const TENANT_NAV = [
@@ -38,7 +39,7 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  const { ready, session, api, storage, theme, toggleTheme, logout, liveConnected, toast } = useApp();
+  const { ready, session, api, storage, setStorage, serverUp, theme, toggleTheme, logout, liveConnected, toast } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -180,7 +181,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1400px] px-4 py-6 lg:px-8">{children}</main>
+      <main className="mx-auto max-w-[1400px] px-4 py-6 lg:px-8">
+        {storage === "browser" && serverUp && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-panel border border-ok/40 bg-ok/10 px-4 py-3 text-sm">
+            <Server className="size-5 text-ok" />
+            <span className="flex-1">خادم NetPulse صار شغالاً على جهازك. انتقل إليه لتبدأ المراقبة الحية، وستنتقل أجهزتك معك.</span>
+            <button className="rounded-md bg-ok px-3 py-1.5 text-sm font-semibold text-white" onClick={() => { setStorage("server"); router.replace("/login"); }}>الانتقال إلى الخادم</button>
+          </div>
+        )}
+        {storage === "server" && serverUp === false && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+            <Server className="size-5 text-warn" />
+            <span className="flex-1">الخادم على جهازك متوقف. شغّله من أيقونة NetPulse، أو تابع بالحفظ في هذا المتصفح.</span>
+            <button className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-semibold" onClick={() => { setStorage("browser"); router.replace("/login"); }}>الحفظ في المتصفح</button>
+          </div>
+        )}
+        {!isAdmin && <ImportFromBrowser />}
+        {children}
+      </main>
     </div>
   );
 }

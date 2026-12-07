@@ -1,31 +1,43 @@
 "use client";
 
-import { HardDrive, Server } from "lucide-react";
+import { HardDrive, RefreshCw, Server } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/lib/format";
 import { useApp } from "@/lib/store";
 
-/** Lets the user pick where data is kept: this browser (no install) or the NetPulse server. */
+/**
+ * Shows where data is kept. The choice is automatic: the NetPulse server when it runs on this
+ * computer, otherwise this browser. Devices saved in the browser move to the server on first login.
+ */
 export function StorageChoice() {
-  const { storage, setStorage } = useApp();
-  const options = [
-    { value: "browser" as const, icon: HardDrive, title: "في هذا المتصفح", hint: "بدون تثبيت أي شيء. سجّل أجهزتك بالـ MAC ونظّمها." },
-    { value: "server" as const, icon: Server, title: "خادم NetPulse", hint: "مراقبة حية وتحكم عن بُعد. يحتاج تشغيل الخادم والوكيل على جهازك." },
-  ];
+  const { storage, setStorage, recheckServer, toast } = useApp();
+  const [checking, setChecking] = useState(false);
+  const onServer = storage === "server";
+
+  async function recheck() {
+    setChecking(true);
+    const up = await recheckServer();
+    setChecking(false);
+    if (up && !onServer) { setStorage("server"); toast("الخادم شغال: تم الانتقال إليه", "ok"); }
+    else if (!up && onServer) { setStorage("browser"); toast("الخادم غير شغال: سيتم الحفظ في هذا المتصفح", "info"); }
+    else toast(up ? "الخادم شغال" : "الخادم غير شغال على هذا الجهاز", "info");
+  }
+
+  const Icon = onServer ? Server : HardDrive;
   return (
-    <fieldset className="mt-6">
-      <legend className="mb-2 text-[13px] font-semibold">أين تُحفظ بياناتك؟</legend>
-      <div className="grid grid-cols-2 gap-2">
-        {options.map((o) => (
-          <button key={o.value} type="button" onClick={() => setStorage(o.value)} aria-pressed={storage === o.value}
-            className={cn("rounded-md border p-3 text-start transition-colors",
-              storage === o.value ? "border-accent bg-accent/10" : "border-line bg-panel hover:bg-sunken")}>
-            <span className="flex items-center gap-2 text-sm font-bold">
-              <o.icon className={cn("size-4", storage === o.value ? "text-accent" : "text-muted")} />{o.title}
-            </span>
-            <span className="mt-1 block text-xs leading-5 text-muted">{o.hint}</span>
-          </button>
-        ))}
+    <div className={cn("mt-6 flex items-start gap-3 rounded-md border p-3", onServer ? "border-ok/40 bg-ok/10" : "border-accent/40 bg-accent/10")}>
+      <Icon className={cn("mt-0.5 size-5 shrink-0", onServer ? "text-ok" : "text-accent")} />
+      <div className="min-w-0 flex-1 text-xs leading-5">
+        <p className="text-sm font-bold">{onServer ? "متصل بخادم NetPulse على جهازك" : "الحفظ في هذا المتصفح"}</p>
+        <p className="text-muted">
+          {onServer
+            ? "مراقبة حية وتحكم عن بُعد. أجهزتك المحفوظة في المتصفح تنتقل إلى الخادم تلقائياً."
+            : "الخادم غير شغال، فتُحفظ أجهزتك هنا. عند تشغيل الخادم ينتقل الموقع إليه وتنتقل أجهزتك معه تلقائياً."}
+        </p>
       </div>
-    </fieldset>
+      <button type="button" onClick={recheck} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-muted hover:bg-panel hover:text-ink">
+        <RefreshCw className={cn("size-3.5", checking && "animate-spin")} /> فحص
+      </button>
+    </div>
   );
 }
