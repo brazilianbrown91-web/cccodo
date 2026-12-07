@@ -125,7 +125,7 @@ export function ActionCenter({ device, commands, onCommand }: { device: Device; 
 }
 
 export function DeviceDrawer({ device, onClose, onChanged }: { device: Device | null; onClose(): void; onChanged?(d: Device | null): void }) {
-  const { api, fail, toast } = useApp();
+  const { api, fail, toast, storage } = useApp();
   const canEdit = useCan("admin");
   const [d, setD] = useState<Device | null>(device);
   const [commands, setCommands] = useState<Command[] | null>(null);
@@ -212,7 +212,14 @@ export function DeviceDrawer({ device, onClose, onChanged }: { device: Device | 
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
           <section>
             <h3 className="mb-3 text-sm font-bold">مركز التحكم عن بُعد</h3>
-            <ActionCenter device={d} commands={commands || []} onCommand={(c) => setCommands((cs) => [c, ...(cs || [])])} />
+            {storage === "browser" ? (
+              <p className="rounded-md bg-sunken p-3 text-xs leading-6 text-muted">
+                إعادة التشغيل والإيقاف والتشغيل عن بُعد ومعرفة حالة الجهاز (متصل / غير متصل) تعمل عند تشغيل خادم NetPulse
+                على جهاز داخل شبكتك. الآن يمكنك حفظ بيانات الجهاز وتنظيمه.
+              </p>
+            ) : (
+              <ActionCenter device={d} commands={commands || []} onCommand={(c) => setCommands((cs) => [c, ...(cs || [])])} />
+            )}
           </section>
 
           <section>
@@ -228,7 +235,7 @@ export function DeviceDrawer({ device, onClose, onChanged }: { device: Device | 
             {d.notes && <p className="mt-3 rounded-md bg-sunken p-3 text-sm">{d.notes}</p>}
           </section>
 
-          <section>
+          {storage === "server" && <section>
             <h3 className="mb-2 text-sm font-bold">سجل الأوامر</h3>
             {commands === null ? <Spinner /> : commands.length === 0 ? (
               <p className="text-sm text-muted">لم تُنفّذ أي أوامر على هذا الجهاز بعد.</p>
@@ -245,7 +252,7 @@ export function DeviceDrawer({ device, onClose, onChanged }: { device: Device | 
                 ))}
               </ol>
             )}
-          </section>
+          </section>}
         </div>
 
         {canEdit && (

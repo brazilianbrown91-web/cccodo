@@ -83,7 +83,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   });
 
   if (!ready || !session) return null;
-  const nav = isAdmin ? ADMIN_NAV : TENANT_NAV;
+  const nav = isAdmin ? ADMIN_NAV : storage === "browser" ? TENANT_NAV.filter((i) => i.href !== "/commands") : TENANT_NAV;
 
   const sidebar = (
     <nav className="flex h-full flex-col">
