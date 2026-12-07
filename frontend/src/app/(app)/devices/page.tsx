@@ -3,7 +3,7 @@
 import { ListPlus, Plus, Search, Server, Star } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { BulkAddModal, ImportFromBrowser } from "@/components/BulkAdd";
+import { BulkAddModal } from "@/components/BulkAdd";
 import { DeviceDrawer } from "@/components/DeviceDrawer";
 import { DeviceFormModal } from "@/components/DeviceForm";
 import { DeviceIcon } from "@/components/DeviceIcon";
@@ -57,8 +57,6 @@ export default function DevicesPage() {
           <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" /> إضافة جهاز يدوياً</Button>
         </>}
       />
-
-      {canEdit && <ImportFromBrowser onDone={() => devices.reload()} />}
 
       <div className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-60 flex-1">

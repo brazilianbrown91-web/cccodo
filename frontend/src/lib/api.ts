@@ -103,6 +103,20 @@ function qs(params: object = {}): string {
 /** Default storage for this build: GitHub Pages uses "browser" so it works without installing anything. */
 export const DEFAULT_STORAGE: Storage = process.env.NEXT_PUBLIC_DEFAULT_STORAGE === "browser" ? "browser" : "server";
 
+/** True when the NetPulse server answers on API_URL (quick check, never throws). */
+export async function probeServer(timeoutMs = 1500): Promise<boolean> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(API_URL + "/api/health", { signal: ctrl.signal, cache: "no-store" });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 export class HttpApi implements Api {
   readonly storage = "server" as const;
   private ws: WebSocket | null = null;

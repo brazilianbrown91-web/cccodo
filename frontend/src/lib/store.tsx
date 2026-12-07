@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, DEFAULT_STORAGE, HttpApi, type Api, type Storage } from "./api";
+import { ApiError, DEFAULT_STORAGE, HttpApi, probeServer, type Api, type Storage } from "./api";
 import { BrowserApi } from "./local";
 import type { LiveEvent, Session } from "./types";
 
@@ -13,6 +13,9 @@ interface AppState {
   api: Api;
   storage: Storage;
   setStorage(s: Storage): void;
+  /** Whether the local NetPulse server answered the last check (null = not checked yet). */
+  serverUp: boolean | null;
+  recheckServer(): Promise<boolean>;
   session: Session | null;
   theme: Theme;
   liveConnected: boolean;
@@ -33,6 +36,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [storage, setStorageState] = useState<Storage>(DEFAULT_STORAGE);
   const [session, setSessionState] = useState<Session | null>(null);
+  const [serverUp, setServerUp] = useState<boolean | null>(null);
   const [theme, setTheme] = useState<Theme>("dark");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [liveConnected, setLiveConnected] = useState(false);
@@ -41,18 +45,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Clean up keys left by the old demo build.
     ["netpulse-mode", "netpulse-session-demo", "netpulse-session-live", "netpulse-demo", "netpulse-demo-v1", "netpulse-session"].forEach((k) => localStorage.removeItem(k));
-    const st = (localStorage.getItem(STORAGE_KEY) as Storage) || DEFAULT_STORAGE;
-    setStorageState(st);
-    const raw = localStorage.getItem(SESSION_KEY(st));
-    if (raw) {
-      try {
-        setSessionState(JSON.parse(raw));
-      } catch {
-        /* ignore */
-      }
-    }
     setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
-    setReady(true);
+    const read = (st: Storage): Session | null => {
+      try { return JSON.parse(localStorage.getItem(SESSION_KEY(st)) || "null"); } catch { return null; }
+    };
+    // Automatic choice: use the server when it is running on this computer, otherwise this browser.
+    probeServer().then((up) => {
+      setServerUp(up);
+      const st: Storage = up ? "server" : DEFAULT_STORAGE === "server" ? "server" : "browser";
+      localStorage.setItem(STORAGE_KEY, st);
+      setStorageState(st);
+      setSessionState(read(st));
+      setReady(true);
+    });
   }, []);
 
   const setSession = useCallback((s: Session | null) => {
@@ -69,6 +74,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => setSession(null), [setSession]);
+
+  const recheckServer = useCallback(async () => {
+    const up = await probeServer();
+    setServerUp(up);
+    return up;
+  }, []);
+
+  // Keep checking, so the app can offer to switch when the server is started or stopped.
+  useEffect(() => {
+    if (!ready || DEFAULT_STORAGE === "server") return;
+    const t = setInterval(recheckServer, 20000);
+    return () => clearInterval(t);
+  }, [ready, recheckServer]);
 
   const api = useMemo<Api>(() => {
     if (storage === "browser") return new BrowserApi(session?.token);
@@ -104,7 +122,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast(e instanceof ApiError || e instanceof Error ? e.message : "حدث خطأ غير متوقع", "bad");
   }, [toast]);
 
-  const value: AppState = { ready, api, storage, setStorage, session, theme, liveConnected, setSession, toggleTheme, logout, toast, fail, toasts, dismiss };
+  const value: AppState = { ready, api, storage, setStorage, serverUp, recheckServer, session, theme, liveConnected, setSession, toggleTheme, logout, toast, fail, toasts, dismiss };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
